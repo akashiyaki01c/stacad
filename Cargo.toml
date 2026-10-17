@@ -3,5 +3,11 @@ name = "stacad"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+
+members = [
+    "stacad-types",
+]
+
 [dependencies]
 uom = "0.38.0"
