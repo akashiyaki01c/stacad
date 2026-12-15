@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use stacad_export::typst::{TypstOptions, render_alignments_typst};
+use stacad_export::typst::{TypstOptions, render_alignments_typst, render_station_yard_typst};
 use stacad_types::project::AlignmentProject;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -30,15 +30,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("no alignments found in project".into());
     }
 
-    let typ = render_alignments_typst(
-        project
-            .yard
-            .as_ref()
-            .and_then(|y| y.name.as_deref())
-            .unwrap_or("駅構内線形図"),
-        &alignments,
-        &TypstOptions::default(),
-    )?;
+    let title = project
+        .yard
+        .as_ref()
+        .and_then(|y| y.name.as_deref())
+        .unwrap_or("駅構内線形図");
+    let typ = if let Some(yard) = &project.yard {
+        render_station_yard_typst(title, yard, &TypstOptions::default())?
+    } else {
+        render_alignments_typst(title, &alignments, &TypstOptions::default())?
+    };
 
     let typ_path = if typ_only {
         output.clone()

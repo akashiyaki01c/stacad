@@ -238,17 +238,47 @@ fn detects_empty_route_path() {
 ///
 /// 分岐器番数 N とクロッシング角 θ の関係（図書 03-senro-chushin.typ より）:
 ///   N = 1 / (2 sin(θ/2))  =>  θ = 2 asin(1/(2N))
+/// 分岐器の端点（common/normal/reverse）は `Turnout::geometry` から計算し、
+/// IP 列には分岐曲線の外側にある点のみを保持する。
 #[test]
 fn eight_turnout_crossover() {
     use stacad_types::alignment::{Alignment, AlignmentPoint};
     use stacad_types::topology::{Port, PortOwnerKind};
-    use stacad_types::turnout::TurnoutPorts;
+    use stacad_types::turnout::{JAPANESE_GAUGE_M, TurnoutPorts};
 
     let theta = 2.0 * (1.0 / 16.0_f64).asin();
     assert!((theta - 0.12508).abs() < 1e-4, "8番の交叉角: {theta}");
 
-    let tan_theta = theta.tan();
+    let radius = JAPANESE_GAUGE_M * (1.0 / (1.0 - theta.cos()) - 0.5);
+    let dx = radius * theta.sin();
+    let dy = radius * (1.0 - theta.cos());
     let d = 6.0; // 線路間隔 [m]
+
+    // 分岐器の端点は IP ではなく Turnout から計算する
+    let t1 = Turnout {
+        id: 1,
+        position: p(-dx, -dy),
+        angle: 0.0,
+        number: 8.0,
+        branch_ratio: 1.0,
+        ports: None,
+    };
+    let g1 = t1.geometry(JAPANESE_GAUGE_M, 1.0);
+    let t2 = Turnout {
+        id: 2,
+        position: p(100.0 + dx, d + dy),
+        angle: std::f64::consts::PI,
+        number: 8.0,
+        branch_ratio: 1.0,
+        ports: None,
+    };
+    let g2 = t2.geometry(JAPANESE_GAUGE_M, 1.0);
+
+    let xy = |pt: Point2| (pt.x.get::<meter>(), pt.y.get::<meter>());
+    assert!(xy(g1.reverse).0.abs() < 1e-9);
+    assert!(xy(g1.reverse).1.abs() < 1e-9);
+    assert!((xy(g2.reverse).0 - 100.0).abs() < 1e-9);
+    assert!((xy(g2.reverse).1 - d).abs() < 1e-9);
 
     fn straight(id: u32, name: &str, y: f64) -> Alignment {
         Alignment {
@@ -258,14 +288,14 @@ fn eight_turnout_crossover() {
             points: vec![
                 AlignmentPoint {
                     id: 1,
-                    x_m: -40.0,
+                    x_m: -50.0,
                     y_m: y,
                     radius_m: 0.0,
                     transition_length_m: 0.0,
                 },
                 AlignmentPoint {
                     id: 2,
-                    x_m: 140.0,
+                    x_m: 150.0,
                     y_m: y,
                     radius_m: 0.0,
                     transition_length_m: 0.0,
@@ -274,8 +304,9 @@ fn eight_turnout_crossover() {
         }
     }
 
-    // 渡り線の線形: T1 分岐端 (0,0) から T2 分岐端 (100,6) まで。
-    // 両端の接線方向は +theta / -theta で、中間に 2 つの円弧（S字）を配置する。
+    // 渡り線の線形: T1 反位端 (0,0) から T2 反位端 (100,6) まで。
+    // points[0] / points[3] は始点・終点であり IP ではない。
+    // 最初の実 IP は分岐器曲線の外側にある points[1]。
     let crossover = Alignment {
         id: 10,
         name: Some("8番-8番 渡り線".into()),
@@ -291,14 +322,14 @@ fn eight_turnout_crossover() {
             AlignmentPoint {
                 id: 2,
                 x_m: 40.0,
-                y_m: 40.0 * tan_theta,
+                y_m: 40.0 * theta.tan(),
                 radius_m: 80.0,
                 transition_length_m: 0.0,
             },
             AlignmentPoint {
                 id: 3,
                 x_m: 60.0,
-                y_m: d + 40.0 * tan_theta,
+                y_m: d + 40.0 * theta.tan(),
                 radius_m: 60.0,
                 transition_length_m: 0.0,
             },
@@ -315,76 +346,75 @@ fn eight_turnout_crossover() {
     assert_eq!(built.segments.len(), 5);
 
     let mut yard = minimal_yard();
-    // 2台の分岐器に対応する本線2本＋渡り線の計3線形
     yard.alignments = vec![
-        straight(1, "下り本線（T1を通過）", 0.0),
-        straight(2, "上り本線（T2を通過）", d),
+        straight(1, "下り本線（T1を通過）", -dy),
+        straight(2, "上り本線（T2を通過）", d + dy),
         crossover,
     ];
 
-    // ノード: 両本線の両端 + 各分岐器のcommon/normal/reverse
     yard.topology.nodes = vec![
         Node {
             id: 1,
             kind: NodeKind::Endpoint,
-            position: Some(p(-40.0, 0.0)),
+            position: Some(p(-50.0, -dy)),
             name: Some("下り本線西端".into()),
         },
         Node {
             id: 2,
             kind: NodeKind::Junction,
-            position: Some(p(-20.0, 0.0)),
+            position: Some(g1.common),
             name: Some("T1共通端".into()),
         },
         Node {
             id: 3,
             kind: NodeKind::Junction,
-            position: Some(p(20.0, 0.0)),
+            position: Some(g1.normal),
             name: Some("T1定位端".into()),
         },
         Node {
             id: 4,
             kind: NodeKind::Endpoint,
-            position: Some(p(140.0, 0.0)),
+            position: Some(p(150.0, -dy)),
             name: Some("下り本線東端".into()),
         },
         Node {
             id: 5,
             kind: NodeKind::Junction,
-            position: Some(p(0.0, 0.0)),
-            name: Some("T1分岐端".into()),
+            position: Some(g1.reverse),
+            name: Some("T1反位端（渡り線起点）".into()),
         },
         Node {
             id: 6,
             kind: NodeKind::Junction,
-            position: Some(p(100.0, d)),
-            name: Some("T2分岐端".into()),
+            position: Some(g2.reverse),
+            name: Some("T2反位端（渡り線終点）".into()),
         },
         Node {
             id: 7,
             kind: NodeKind::Junction,
-            position: Some(p(80.0, d)),
+            position: Some(g2.normal),
             name: Some("T2定位端".into()),
         },
         Node {
             id: 8,
             kind: NodeKind::Endpoint,
-            position: Some(p(140.0, d)),
+            position: Some(p(150.0, d + dy)),
             name: Some("上り本線東端".into()),
         },
         Node {
             id: 9,
             kind: NodeKind::Junction,
-            position: Some(p(120.0, d)),
+            position: Some(g2.common),
             name: Some("T2共通端".into()),
         },
         Node {
             id: 10,
             kind: NodeKind::Endpoint,
-            position: Some(p(-40.0, d)),
+            position: Some(p(-50.0, d + dy)),
             name: Some("上り本線西端".into()),
         },
     ];
+
     // エッジ: T1手前 / T1定位側 / 渡り線 / T2定位側 / T2手前 の5本
     yard.topology.edges = vec![
         Edge {
@@ -394,7 +424,7 @@ fn eight_turnout_crossover() {
             to_node: 2,
             alignment_id: Some(1),
             start_kp_m: 0.0,
-            end_kp_m: 20.0,
+            end_kp_m: 50.0 - dx,
             length_m: None,
         },
         Edge {
@@ -403,8 +433,8 @@ fn eight_turnout_crossover() {
             from_node: 3,
             to_node: 4,
             alignment_id: Some(1),
-            start_kp_m: 60.0,
-            end_kp_m: 180.0,
+            start_kp_m: 50.0,
+            end_kp_m: 200.0,
             length_m: None,
         },
         Edge {
@@ -424,7 +454,7 @@ fn eight_turnout_crossover() {
             to_node: 7,
             alignment_id: Some(2),
             start_kp_m: 0.0,
-            end_kp_m: 120.0,
+            end_kp_m: 150.0,
             length_m: None,
         },
         Edge {
@@ -433,15 +463,16 @@ fn eight_turnout_crossover() {
             from_node: 9,
             to_node: 8,
             alignment_id: Some(2),
-            start_kp_m: 160.0,
-            end_kp_m: 180.0,
+            start_kp_m: 150.0 + dx,
+            end_kp_m: 200.0,
             length_m: None,
         },
     ];
+
     yard.turnouts = vec![
         Turnout {
             id: 1,
-            position: p(0.0, 0.0),
+            position: g1.common,
             angle: 0.0,
             number: 8.0,
             branch_ratio: 1.0,
@@ -453,7 +484,7 @@ fn eight_turnout_crossover() {
         },
         Turnout {
             id: 2,
-            position: p(100.0, d),
+            position: g2.common,
             angle: std::f64::consts::PI,
             number: 8.0,
             branch_ratio: 1.0,
@@ -509,6 +540,7 @@ fn eight_turnout_crossover() {
         },
     ];
 
+    assert_eq!(yard.alignments.len(), 3);
     let issues = validate_station_yard(&yard);
     assert!(issues.is_empty(), "{issues:?}");
 }
@@ -526,6 +558,15 @@ fn crossover_example_json_validates() {
     assert!(yard.turnouts.iter().all(|t| t.number == 8.0));
     // 2本の本線（各分岐器の定位側）+ 1本の渡り線
     assert_eq!(yard.alignments.len(), 3);
+
+    // 渡り線の始点は T1 の反位端だが、最初の実 IP は分岐曲線の外側にある
+    use stacad_types::turnout::JAPANESE_GAUGE_M;
+    let crossover = &yard.alignments[2];
+    let g1 = yard.turnouts[0].geometry(JAPANESE_GAUGE_M, 1.0);
+    assert!((g1.reverse.x.get::<meter>() - crossover.points[0].x_m).abs() < 1e-6);
+    assert!((g1.reverse.y.get::<meter>() - crossover.points[0].y_m).abs() < 1e-6);
+    assert!((crossover.points[1].x_m - 40.0).abs() < 1e-6);
+
     let issues = validate_station_yard(&yard);
     assert!(issues.is_empty(), "{issues:?}");
 }

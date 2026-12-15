@@ -2,6 +2,8 @@ use std::fmt::Write;
 
 use stacad_types::alignment::{Alignment, AlignmentSegment, BuiltAlignment, GeometryError};
 use stacad_types::point::Point2;
+use stacad_types::station_yard::StationYard;
+use stacad_types::turnout::{JAPANESE_GAUGE_M, TurnoutGeometry};
 use uom::si::length::meter;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,7 +38,7 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn from_built(built: &[BuiltAlignment]) -> Self {
+    fn from_built(built: &[BuiltAlignment], turnouts: &[TurnoutGeometry]) -> Self {
         let mut b = Bounds {
             min_x: f64::INFINITY,
             min_y: f64::INFINITY,
@@ -49,6 +51,14 @@ impl Bounds {
                     b.add(p);
                 }
             }
+        }
+        for geom in turnouts {
+            for i in 0..=16 {
+                b.add(geom.branch_point_at(i as f64 / 16.0));
+            }
+            b.add(geom.common);
+            b.add(geom.normal);
+            b.add(geom.reverse);
         }
         if !b.is_finite() {
             b = Bounds {
@@ -94,9 +104,40 @@ impl Bounds {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Canvas<'a> {
+    bounds: &'a Bounds,
+    scale: f64,
+    w_mm: f64,
+    h_mm: f64,
+}
+
 pub fn render_alignments_typst(
     title: &str,
     alignments: &[Alignment],
+    options: &TypstOptions,
+) -> Result<String, GeometryError> {
+    render_with_turnouts(title, alignments, &[], options)
+}
+
+/// 駅構内モデル（分岐器を含む）を描画する
+pub fn render_station_yard_typst(
+    title: &str,
+    yard: &StationYard,
+    options: &TypstOptions,
+) -> Result<String, GeometryError> {
+    let geometries: Vec<TurnoutGeometry> = yard
+        .turnouts
+        .iter()
+        .map(|t| t.geometry_with_topology(&yard.topology, JAPANESE_GAUGE_M))
+        .collect();
+    render_with_turnouts(title, &yard.alignments, &geometries, options)
+}
+
+fn render_with_turnouts(
+    title: &str,
+    alignments: &[Alignment],
+    turnout_geometries: &[TurnoutGeometry],
     options: &TypstOptions,
 ) -> Result<String, GeometryError> {
     let built: Vec<BuiltAlignment> = alignments
@@ -104,16 +145,20 @@ pub fn render_alignments_typst(
         .map(|a| a.build())
         .collect::<Result<_, GeometryError>>()?;
 
-    let bounds = Bounds::from_built(&built);
+    let bounds = Bounds::from_built(&built, turnout_geometries);
     let page_w = 297.0; // A4 landscape [mm]
     let page_h = 210.0;
     let content_w = page_w - 2.0 * options.margin_mm;
     let content_h = page_h - 2.0 * options.margin_mm - 24.0;
     let scale = (content_w / bounds.width()).min(content_h / bounds.height());
 
-    let svg = render_svg(
-        &built, alignments, options, &bounds, scale, content_w, content_h,
-    );
+    let canvas = Canvas {
+        bounds: &bounds,
+        scale,
+        w_mm: content_w,
+        h_mm: content_h,
+    };
+    let svg = render_svg(&built, alignments, turnout_geometries, options, &canvas);
 
     let mut out = String::new();
     writeln!(
@@ -139,27 +184,24 @@ pub fn render_alignments_typst(
         content_w
     )
     .unwrap();
-    let _ = content_h;
     Ok(out)
 }
 
 fn render_svg(
     built: &[BuiltAlignment],
     alignments: &[Alignment],
+    turnout_geometries: &[TurnoutGeometry],
     options: &TypstOptions,
-    b: &Bounds,
-    scale: f64,
-    w_mm: f64,
-    h_mm: f64,
+    canvas: &Canvas<'_>,
 ) -> String {
     let mut s = String::new();
     writeln!(
         s,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">",
-        fmt_num(w_mm),
-        fmt_num(h_mm),
-        fmt_num(w_mm),
-        fmt_num(h_mm)
+        fmt_num(canvas.w_mm),
+        fmt_num(canvas.h_mm),
+        fmt_num(canvas.w_mm),
+        fmt_num(canvas.h_mm)
     )
     .unwrap();
 
@@ -167,33 +209,33 @@ fn render_svg(
     writeln!(s, "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>").unwrap();
 
     // grid
-    let gx0 = (b.min_x / options.grid_m).floor() * options.grid_m;
-    let gy0 = (b.min_y / options.grid_m).floor() * options.grid_m;
+    let gx0 = (canvas.bounds.min_x / options.grid_m).floor() * options.grid_m;
+    let gy0 = (canvas.bounds.min_y / options.grid_m).floor() * options.grid_m;
     let mut gx = gx0;
-    while gx <= b.max_x {
-        let (u, _) = to_canvas(gx, b.min_y, b, scale);
+    while gx <= canvas.bounds.max_x {
+        let (u, _) = to_canvas(gx, canvas.bounds.min_y, canvas);
         writeln!(
             s,
             "<line x1=\"{u}\" y1=\"0\" x2=\"{u}\" y2=\"{}\" stroke=\"#ddd\" stroke-width=\"0.3\"/>",
-            fmt_num(h_mm)
+            fmt_num(canvas.h_mm)
         )
         .unwrap();
         writeln!(
             s,
             "<text x=\"{u}\" y=\"{}\" font-size=\"7\" fill=\"#888\">{}</text>",
-            fmt_num(h_mm - 2.0),
+            fmt_num(canvas.h_mm - 2.0),
             fmt_num(gx)
         )
         .unwrap();
         gx += options.grid_m;
     }
     let mut gy = gy0;
-    while gy <= b.max_y {
-        let (_, v) = to_canvas(b.min_x, gy, b, scale);
+    while gy <= canvas.bounds.max_y {
+        let (_, v) = to_canvas(canvas.bounds.min_x, gy, canvas);
         writeln!(
             s,
             "<line x1=\"0\" y1=\"{v}\" x2=\"{}\" y2=\"{v}\" stroke=\"#ddd\" stroke-width=\"0.3\"/>",
-            fmt_num(w_mm)
+            fmt_num(canvas.w_mm)
         )
         .unwrap();
         writeln!(
@@ -213,7 +255,7 @@ fn render_svg(
             let points: Vec<String> = pts
                 .iter()
                 .map(|p| {
-                    let (u, v) = to_canvas_m(*p, b, scale);
+                    let (u, v) = to_canvas_m(*p, canvas);
                     format!("{},{}", fmt_num(u), fmt_num(v))
                 })
                 .collect();
@@ -226,19 +268,27 @@ fn render_svg(
             .unwrap();
         }
 
-        for p in &alignment.points {
-            let (u, v) = to_canvas_m(p.position(), b, scale);
+        for (point_idx, p) in alignment.points.iter().enumerate() {
+            let (u, v) = to_canvas_m(p.position(), canvas);
             writeln!(
                 s,
                 "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.5\" fill=\"{color}\"/>"
             )
             .unwrap();
             if options.show_coordinates {
+                let role = if point_idx == 0 {
+                    "START"
+                } else if point_idx + 1 == alignment.points.len() {
+                    "END"
+                } else {
+                    "IP"
+                };
                 writeln!(
                     s,
-                    "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"{color}\">IP{} ({}, {})</text>",
+                    "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"{color}\">{}{} ({}, {})</text>",
                     fmt_num(u + 2.0),
                     fmt_num(v + 2.0),
+                    role,
                     p.id,
                     fmt_num(p.x_m),
                     fmt_num(p.y_m)
@@ -250,7 +300,7 @@ fn render_svg(
         for seg in &ba.segments {
             if let AlignmentSegment::Arc { ip_id, bc, ec, .. } = seg {
                 for (label, p) in [("BC", bc), ("EC", ec)] {
-                    let (u, v) = to_canvas_m(*p, b, scale);
+                    let (u, v) = to_canvas_m(*p, canvas);
                     writeln!(s, "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.2\" fill=\"#00f\"/>").unwrap();
                     writeln!(
                         s,
@@ -271,7 +321,7 @@ fn render_svg(
                     [("TS", t.start), ("CS", t.end)]
                 };
                 for (label, p) in labels {
-                    let (u, v) = to_canvas_m(p, b, scale);
+                    let (u, v) = to_canvas_m(p, canvas);
                     writeln!(s, "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.2\" fill=\"#0a8\"/>").unwrap();
                     writeln!(
                         s,
@@ -287,7 +337,7 @@ fn render_svg(
 
             let kp = (seg.start_kp_m() + seg.end_kp_m()) / 2.0;
             let p = mid_point(ba, seg, options.arc_step_rad);
-            let (u, v) = to_canvas_m(p, b, scale);
+            let (u, v) = to_canvas_m(p, canvas);
             writeln!(
                 s,
                 "<text x=\"{}\" y=\"{}\" font-size=\"7\">kp {}</text>",
@@ -302,7 +352,7 @@ fn render_svg(
             let p = ba
                 .point_at(ba.start_kp_m())
                 .unwrap_or(alignment.points[0].position());
-            let (u, v) = to_canvas_m(p, b, scale);
+            let (u, v) = to_canvas_m(p, canvas);
             writeln!(
                 s,
                 "<text x=\"{}\" y=\"{}\" font-size=\"9\" font-weight=\"bold\" fill=\"{}\">{}</text>",
@@ -313,6 +363,61 @@ fn render_svg(
             )
             .unwrap();
         }
+    }
+
+    // 分岐器（分岐器自身が計算した曲線を描画）
+    for (idx, geom) in turnout_geometries.iter().enumerate() {
+        let points: Vec<String> = (0..=24)
+            .map(|i| {
+                let p = geom.branch_point_at(i as f64 / 24.0);
+                let (u, v) = to_canvas_m(p, canvas);
+                format!("{},{}", fmt_num(u), fmt_num(v))
+            })
+            .collect();
+        writeln!(
+            s,
+            "<polyline points=\"{}\" fill=\"none\" stroke=\"#e65100\" stroke-width=\"1.8\"/>",
+            points.join(" ")
+        )
+        .unwrap();
+
+        // 直進側（common -> normal）
+        let (cu, cv) = to_canvas_m(geom.common, canvas);
+        let (nu, nv) = to_canvas_m(geom.normal, canvas);
+        writeln!(
+            s,
+            "<line x1=\"{cu}\" y1=\"{cv}\" x2=\"{nu}\" y2=\"{nv}\" stroke=\"#e65100\" stroke-width=\"1.8\"/>"
+        )
+        .unwrap();
+
+        for (label, p) in [("C", geom.common), ("N", geom.normal), ("R", geom.reverse)] {
+            let (u, v) = to_canvas_m(p, canvas);
+            writeln!(
+                s,
+                "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.8\" fill=\"#e65100\"/>"
+            )
+            .unwrap();
+            writeln!(
+                s,
+                "<text x=\"{}\" y=\"{}\" font-size=\"7\" font-weight=\"bold\" fill=\"#e65100\">{}{}</text>",
+                fmt_num(u + 2.5),
+                fmt_num(v - 2.5),
+                label,
+                idx + 1
+            )
+            .unwrap();
+        }
+
+        // 分岐器番号ラベル
+        let (mu, mv) = to_canvas_m(geom.common, canvas);
+        writeln!(
+            s,
+            "<text x=\"{}\" y=\"{}\" font-size=\"8\" font-weight=\"bold\" fill=\"#e65100\">#{}</text>",
+            fmt_num(mu - 2.0),
+            fmt_num(mv + 10.0),
+            idx + 1
+        )
+        .unwrap();
     }
 
     writeln!(s, "</svg>").unwrap();
@@ -345,12 +450,15 @@ fn mid_point(ba: &BuiltAlignment, seg: &AlignmentSegment, arc_step_rad: f64) -> 
     pts[pts.len() / 2]
 }
 
-fn to_canvas(x_m: f64, y_m: f64, b: &Bounds, scale: f64) -> (f64, f64) {
-    ((x_m - b.min_x) * scale, (b.max_y - y_m) * scale)
+fn to_canvas(x_m: f64, y_m: f64, canvas: &Canvas<'_>) -> (f64, f64) {
+    (
+        (x_m - canvas.bounds.min_x) * canvas.scale,
+        (canvas.bounds.max_y - y_m) * canvas.scale,
+    )
 }
 
-fn to_canvas_m(p: Point2, b: &Bounds, scale: f64) -> (f64, f64) {
-    to_canvas(p.x.get::<meter>(), p.y.get::<meter>(), b, scale)
+fn to_canvas_m(p: Point2, canvas: &Canvas<'_>) -> (f64, f64) {
+    to_canvas(p.x.get::<meter>(), p.y.get::<meter>(), canvas)
 }
 
 fn fmt_num(v: f64) -> String {
