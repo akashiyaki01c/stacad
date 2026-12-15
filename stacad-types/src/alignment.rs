@@ -113,17 +113,32 @@ pub struct BuiltAlignment {
 #[derive(Debug, Clone, PartialEq)]
 pub enum GeometryError {
     PointsTooFew,
-    ZeroVector { ip_id: Option<u32> },
-    InvalidIntersectionAngle { ip_id: u32, ia_rad: f64 },
+    ZeroVector {
+        ip_id: Option<u32>,
+    },
+    InvalidIntersectionAngle {
+        ip_id: u32,
+        ia_rad: f64,
+    },
     CurveTooLong {
         ip_id: u32,
         tl_m: f64,
         available_m: f64,
         side: &'static str,
     },
-    NegativeRadius { ip_id: u32, radius_m: f64 },
-    TransitionNotSupported { ip_id: u32, transition_length_m: f64 },
-    KpOutOfRange { kp_m: f64, min_kp_m: f64, max_kp_m: f64 },
+    NegativeRadius {
+        ip_id: u32,
+        radius_m: f64,
+    },
+    TransitionNotSupported {
+        ip_id: u32,
+        transition_length_m: f64,
+    },
+    KpOutOfRange {
+        kp_m: f64,
+        min_kp_m: f64,
+        max_kp_m: f64,
+    },
 }
 
 impl std::fmt::Display for GeometryError {
@@ -134,21 +149,30 @@ impl std::fmt::Display for GeometryError {
             Self::InvalidIntersectionAngle { ip_id, ia_rad } => {
                 write!(f, "invalid intersection angle at ip {ip_id}: {ia_rad} rad")
             }
-            Self::CurveTooLong { ip_id, tl_m, available_m, side } => write!(
+            Self::CurveTooLong {
+                ip_id,
+                tl_m,
+                available_m,
+                side,
+            } => write!(
                 f,
                 "curve too long at ip {ip_id}: tl={tl_m}m exceeds {side} segment {available_m}m"
             ),
             Self::NegativeRadius { ip_id, radius_m } => {
                 write!(f, "negative radius at ip {ip_id}: {radius_m}")
             }
-            Self::TransitionNotSupported { ip_id, transition_length_m } => write!(
+            Self::TransitionNotSupported {
+                ip_id,
+                transition_length_m,
+            } => write!(
                 f,
                 "transition curve not supported at ip {ip_id}: transition_length_m={transition_length_m}"
             ),
-            Self::KpOutOfRange { kp_m, min_kp_m, max_kp_m } => write!(
-                f,
-                "kp out of range: {kp_m} not in [{min_kp_m}, {max_kp_m}]"
-            ),
+            Self::KpOutOfRange {
+                kp_m,
+                min_kp_m,
+                max_kp_m,
+            } => write!(f, "kp out of range: {kp_m} not in [{min_kp_m}, {max_kp_m}]"),
         }
     }
 }
@@ -184,7 +208,12 @@ impl Alignment {
 
         // 各IPのTLを事前計算（隣接曲線の干渉チェック用）
         let mut pre_tl: Vec<Option<f64>> = vec![None; self.points.len()];
-        for i in 1..(self.points.len() - 1) {
+        for (i, tl) in pre_tl
+            .iter_mut()
+            .enumerate()
+            .skip(1)
+            .take(self.points.len().saturating_sub(2))
+        {
             let cur = &self.points[i];
             if cur.radius_m == 0.0 {
                 continue;
@@ -195,14 +224,19 @@ impl Alignment {
             let v1 = p_cur - p_prev;
             let v2 = p_next - p_cur;
             if v1.is_zero() || v2.is_zero() {
-                return Err(GeometryError::ZeroVector { ip_id: Some(cur.id) });
+                return Err(GeometryError::ZeroVector {
+                    ip_id: Some(cur.id),
+                });
             }
             let ia = intersection_angle(v1, v2);
             let ia_abs = ia.abs();
             if ia_abs < 1e-9 || (PI - ia_abs).abs() < 1e-9 {
-                return Err(GeometryError::InvalidIntersectionAngle { ip_id: cur.id, ia_rad: ia });
+                return Err(GeometryError::InvalidIntersectionAngle {
+                    ip_id: cur.id,
+                    ia_rad: ia,
+                });
             }
-            pre_tl[i] = Some(cur.radius_m * (ia_abs / 2.0).tan());
+            *tl = Some(cur.radius_m * (ia_abs / 2.0).tan());
         }
 
         for i in 1..(self.points.len() - 1) {
@@ -217,10 +251,15 @@ impl Alignment {
             let v1 = p_cur - p_prev;
             let v2 = p_next - p_cur;
             if v1.is_zero() || v2.is_zero() {
-                return Err(GeometryError::ZeroVector { ip_id: Some(cur.id) });
+                return Err(GeometryError::ZeroVector {
+                    ip_id: Some(cur.id),
+                });
             }
             if cur.radius_m < 0.0 {
-                return Err(GeometryError::NegativeRadius { ip_id: cur.id, radius_m: cur.radius_m });
+                return Err(GeometryError::NegativeRadius {
+                    ip_id: cur.id,
+                    radius_m: cur.radius_m,
+                });
             }
             if cur.transition_length_m > 0.0 {
                 return Err(GeometryError::TransitionNotSupported {
@@ -250,7 +289,11 @@ impl Alignment {
             // 直線: current_point -> BC
             let prev_seg_len = dist_m(p_prev, p_cur);
             let next_seg_len = dist_m(p_cur, p_next);
-            let next_tl = if i + 1 < self.points.len() - 1 { pre_tl[i + 1].unwrap_or(0.0) } else { 0.0 };
+            let next_tl = if i + 1 < self.points.len() - 1 {
+                pre_tl[i + 1].unwrap_or(0.0)
+            } else {
+                0.0
+            };
 
             if curve.tl_m - prev_seg_len > 1e-6 {
                 return Err(GeometryError::CurveTooLong {
@@ -291,7 +334,8 @@ impl Alignment {
             }
 
             // 円弧
-            let (start_angle, delta_angle) = arc_angles(curve.center, curve.bc, curve.ec, curve.ia_rad);
+            let (start_angle, delta_angle) =
+                arc_angles(curve.center, curve.bc, curve.ec, curve.ia_rad);
             segments.push(AlignmentSegment::Arc {
                 ip_id: cur.id,
                 center: curve.center,
@@ -344,7 +388,11 @@ impl BuiltAlignment {
         let min = self.start_kp_m();
         let max = self.end_kp_m();
         if kp_m < min - 1e-6 || kp_m > max + 1e-6 {
-            return Err(GeometryError::KpOutOfRange { kp_m, min_kp_m: min, max_kp_m: max });
+            return Err(GeometryError::KpOutOfRange {
+                kp_m,
+                min_kp_m: min,
+                max_kp_m: max,
+            });
         }
         let kp_m = kp_m.clamp(min, max);
 
@@ -364,7 +412,11 @@ impl BuiltAlignment {
         let min = self.start_kp_m();
         let max = self.end_kp_m();
         if kp_m < min - 1e-6 || kp_m > max + 1e-6 {
-            return Err(GeometryError::KpOutOfRange { kp_m, min_kp_m: min, max_kp_m: max });
+            return Err(GeometryError::KpOutOfRange {
+                kp_m,
+                min_kp_m: min,
+                max_kp_m: max,
+            });
         }
         let kp_m = kp_m.clamp(min, max);
         for seg in &self.segments {
@@ -390,13 +442,20 @@ fn calc_circular_curve(
 ) -> Result<CircularCurve, GeometryError> {
     let v1 = p_cur - p_prev;
     let v2 = p_next - p_cur;
-    let e1 = v1.try_normalized().ok_or(GeometryError::ZeroVector { ip_id: Some(cur.id) })?;
-    let e2 = v2.try_normalized().ok_or(GeometryError::ZeroVector { ip_id: Some(cur.id) })?;
+    let e1 = v1.try_normalized().ok_or(GeometryError::ZeroVector {
+        ip_id: Some(cur.id),
+    })?;
+    let e2 = v2.try_normalized().ok_or(GeometryError::ZeroVector {
+        ip_id: Some(cur.id),
+    })?;
 
     let ia = intersection_angle(v1, v2);
     let ia_abs = ia.abs();
     if ia_abs < 1e-9 || (PI - ia_abs).abs() < 1e-9 {
-        return Err(GeometryError::InvalidIntersectionAngle { ip_id: cur.id, ia_rad: ia });
+        return Err(GeometryError::InvalidIntersectionAngle {
+            ip_id: cur.id,
+            ia_rad: ia,
+        });
     }
 
     let r = cur.radius_m;
@@ -406,7 +465,11 @@ fn calc_circular_curve(
     let ec = p_cur + e2.scale_m(tl);
 
     // 曲線中心: BC から法線方向に R（左曲がり=+IA なら e1の左法線、右曲がりなら右法線）
-    let n1 = if ia >= 0.0 { e1.left_normal() } else { e1.right_normal() };
+    let n1 = if ia >= 0.0 {
+        e1.left_normal()
+    } else {
+        e1.right_normal()
+    };
     let center = bc + n1.scale_m(r);
 
     Ok(CircularCurve {
@@ -427,22 +490,31 @@ fn calc_circular_curve(
 fn intersection_angle(v1: Vector2, v2: Vector2) -> f64 {
     normalize_angle_signed(
         (v1.x.get::<meter>() * v2.y.get::<meter>() - v1.y.get::<meter>() * v2.x.get::<meter>())
-            .atan2(v1.x.get::<meter>() * v2.x.get::<meter>() + v1.y.get::<meter>() * v2.y.get::<meter>()),
+            .atan2(
+                v1.x.get::<meter>() * v2.x.get::<meter>()
+                    + v1.y.get::<meter>() * v2.y.get::<meter>(),
+            ),
     )
 }
 
 fn arc_angles(center: Point2, bc: Point2, ec: Point2, ia_rad: f64) -> (f64, f64) {
-    let start = (bc.y - center.y).get::<meter>().atan2((bc.x - center.x).get::<meter>());
+    let start = (bc.y - center.y)
+        .get::<meter>()
+        .atan2((bc.x - center.x).get::<meter>());
     let mut delta = ia_rad; // signed: +ccw, -cw
     // 念のため終点整合を確認し、数値誤差が大きい場合は終点角から補正
-    let end = (ec.y - center.y).get::<meter>().atan2((ec.x - center.x).get::<meter>());
+    let end = (ec.y - center.y)
+        .get::<meter>()
+        .atan2((ec.x - center.x).get::<meter>());
     let end_by_delta = normalize_angle_signed(start + delta);
     let diff = normalize_angle_signed(end - end_by_delta);
     if diff.abs() > 1e-6 {
         // end から delta を再構成（符号は ia）
         let mut d = normalize_angle_signed(end - start);
         if ia_rad >= 0.0 {
-            if d < -1e-9 { d += 2.0 * PI; }
+            if d < -1e-9 {
+                d += 2.0 * PI;
+            }
         } else if d > 1e-9 {
             d -= 2.0 * PI;
         }
@@ -453,7 +525,12 @@ fn arc_angles(center: Point2, bc: Point2, ec: Point2, ia_rad: f64) -> (f64, f64)
 
 fn point_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Point2 {
     match *seg {
-        AlignmentSegment::Line { start, end, start_kp_m, end_kp_m } => {
+        AlignmentSegment::Line {
+            start,
+            end,
+            start_kp_m,
+            end_kp_m,
+        } => {
             let len = (end_kp_m - start_kp_m).abs();
             if len <= 1e-9 {
                 return start;
@@ -462,7 +539,15 @@ fn point_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Point2 {
             let v = end - start;
             start + v * t
         }
-        AlignmentSegment::Arc { center, radius_m, start_angle_rad, delta_angle_rad, start_kp_m, end_kp_m, .. } => {
+        AlignmentSegment::Arc {
+            center,
+            radius_m,
+            start_angle_rad,
+            delta_angle_rad,
+            start_kp_m,
+            end_kp_m,
+            ..
+        } => {
             let len = (end_kp_m - start_kp_m).abs();
             if len <= 1e-9 {
                 return point_on_circle(center, radius_m, start_angle_rad);
@@ -476,16 +561,32 @@ fn point_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Point2 {
 
 fn tangent_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Result<UnitVector2, GeometryError> {
     match *seg {
-        AlignmentSegment::Line { start, end, .. } => {
-            (end - start).try_normalized().ok_or(GeometryError::ZeroVector { ip_id: None })
-        }
-        AlignmentSegment::Arc { center, radius_m, start_angle_rad, delta_angle_rad, start_kp_m, end_kp_m, .. } => {
+        AlignmentSegment::Line { start, end, .. } => (end - start)
+            .try_normalized()
+            .ok_or(GeometryError::ZeroVector { ip_id: None }),
+        AlignmentSegment::Arc {
+            center,
+            radius_m,
+            start_angle_rad,
+            delta_angle_rad,
+            start_kp_m,
+            end_kp_m,
+            ..
+        } => {
             let len = (end_kp_m - start_kp_m).abs();
-            let t = if len <= 1e-9 { 0.0 } else { ((kp_m - start_kp_m) / len).clamp(0.0, 1.0) };
+            let t = if len <= 1e-9 {
+                0.0
+            } else {
+                ((kp_m - start_kp_m) / len).clamp(0.0, 1.0)
+            };
             let ang = start_angle_rad + delta_angle_rad * t;
             // 円弧の接線: 半径ベクトルを進行方向へ90度回転
             let radial = UnitVector2::new(ang.cos(), ang.sin());
-            let tan = if delta_angle_rad >= 0.0 { radial.left_normal() } else { radial.right_normal() };
+            let tan = if delta_angle_rad >= 0.0 {
+                radial.left_normal()
+            } else {
+                radial.right_normal()
+            };
             let _ = (center, radius_m); // used by model; tangent only needs angle/sign
             Ok(tan)
         }
@@ -518,5 +619,6 @@ fn normalize_angle_signed(mut a: f64) -> f64 {
 }
 
 fn _vector_to_unit(v: Vector2) -> Result<UnitVector2, GeometryError> {
-    v.try_normalized().ok_or(GeometryError::ZeroVector { ip_id: None })
+    v.try_normalized()
+        .ok_or(GeometryError::ZeroVector { ip_id: None })
 }
