@@ -2,6 +2,7 @@ pub mod alignment;
 pub mod ip;
 pub mod point;
 pub mod project;
+pub mod route;
 pub mod signal;
 pub mod station;
 pub mod station_yard;

@@ -9,9 +9,27 @@
         "name": "上り本線",
         "start_kp_m": 0.0,
         "points": [
-          { "id": 1, "x_m": 0.0, "y_m": 0.0, "radius_m": 0.0, "transition_length_m": 0.0 },
-          { "id": 2, "x_m": 100.0, "y_m": 50.0, "radius_m": 50.0, "transition_length_m": 0.0 },
-          { "id": 3, "x_m": 200.0, "y_m": 50.0, "radius_m": 0.0, "transition_length_m": 0.0 }
+          {
+            "id": 1,
+            "x_m": 0.0,
+            "y_m": 0.0,
+            "radius_m": 0.0,
+            "transition_length_m": 0.0
+          },
+          {
+            "id": 2,
+            "x_m": 100.0,
+            "y_m": 50.0,
+            "radius_m": 50.0,
+            "transition_length_m": 0.0
+          },
+          {
+            "id": 3,
+            "x_m": 200.0,
+            "y_m": 50.0,
+            "radius_m": 0.0,
+            "transition_length_m": 0.0
+          }
         ]
       },
       {
@@ -19,39 +37,143 @@
         "name": "1番線",
         "start_kp_m": 0.0,
         "points": [
-          { "id": 1, "x_m": 0.0, "y_m": -10.0, "radius_m": 0.0, "transition_length_m": 0.0 },
-          { "id": 2, "x_m": 200.0, "y_m": -10.0, "radius_m": 0.0, "transition_length_m": 0.0 }
+          {
+            "id": 1,
+            "x_m": 0.0,
+            "y_m": -10.0,
+            "radius_m": 0.0,
+            "transition_length_m": 0.0
+          },
+          {
+            "id": 2,
+            "x_m": 200.0,
+            "y_m": -10.0,
+            "radius_m": 0.0,
+            "transition_length_m": 0.0
+          }
         ]
       }
     ],
     "topology": {
       "nodes": [
-        { "id": 1, "kind": "endpoint", "position": { "x_m": 0.0, "y_m": 0.0 }, "name": "上り本線起点" },
-        { "id": 2, "kind": "junction", "position": { "x_m": 100.0, "y_m": 50.0 }, "name": "分岐器定位側" },
-        { "id": 3, "kind": "junction", "position": { "x_m": 100.0, "y_m": -10.0 }, "name": "分岐器反位側" },
-        { "id": 4, "kind": "endpoint", "position": { "x_m": 200.0, "y_m": 50.0 }, "name": "上り本線終点" },
-        { "id": 5, "kind": "endpoint", "position": { "x_m": 200.0, "y_m": -10.0 }, "name": "1番線終点" }
+        {
+          "id": 1,
+          "kind": "endpoint",
+          "position": {
+            "x_m": 0.0,
+            "y_m": 0.0
+          },
+          "name": "上り本線起点"
+        },
+        {
+          "id": 2,
+          "kind": "junction",
+          "position": {
+            "x_m": 100.0,
+            "y_m": 50.0
+          },
+          "name": "分岐器定位側"
+        },
+        {
+          "id": 3,
+          "kind": "junction",
+          "position": {
+            "x_m": 100.0,
+            "y_m": -10.0
+          },
+          "name": "分岐器反位側"
+        },
+        {
+          "id": 4,
+          "kind": "endpoint",
+          "position": {
+            "x_m": 200.0,
+            "y_m": 50.0
+          },
+          "name": "上り本線終点"
+        },
+        {
+          "id": 5,
+          "kind": "endpoint",
+          "position": {
+            "x_m": 200.0,
+            "y_m": -10.0
+          },
+          "name": "1番線終点"
+        }
       ],
       "edges": [
-        { "id": 1, "from_node": 1, "to_node": 2, "alignment_id": 1, "start_kp_m": 0.0, "end_kp_m": 100.0 },
-        { "id": 2, "from_node": 2, "to_node": 4, "alignment_id": 1, "start_kp_m": 100.0, "end_kp_m": 200.0 },
-        { "id": 3, "from_node": 3, "to_node": 5, "alignment_id": 2, "start_kp_m": 0.0, "end_kp_m": 200.0 },
-        { "id": 4, "from_node": 3, "to_node": 2, "length_m": 60.0, "name": "渡り線" }
+        {
+          "id": 1,
+          "from_node": 1,
+          "to_node": 2,
+          "alignment_id": 1,
+          "start_kp_m": 0.0,
+          "end_kp_m": 100.0
+        },
+        {
+          "id": 2,
+          "from_node": 2,
+          "to_node": 4,
+          "alignment_id": 1,
+          "start_kp_m": 100.0,
+          "end_kp_m": 200.0
+        },
+        {
+          "id": 3,
+          "from_node": 3,
+          "to_node": 5,
+          "alignment_id": 2,
+          "start_kp_m": 0.0,
+          "end_kp_m": 200.0
+        },
+        {
+          "id": 4,
+          "from_node": 3,
+          "to_node": 2,
+          "length_m": 60.0,
+          "name": "渡り線"
+        }
       ],
       "ports": [
-        { "id": 1, "owner_kind": "turnout", "owner_id": 1, "name": "common", "node_id": 1 },
-        { "id": 2, "owner_kind": "turnout", "owner_id": 1, "name": "normal", "node_id": 2 },
-        { "id": 3, "owner_kind": "turnout", "owner_id": 1, "name": "reverse", "node_id": 3 }
+        {
+          "id": 1,
+          "owner_kind": "turnout",
+          "owner_id": 1,
+          "name": "common",
+          "node_id": 1
+        },
+        {
+          "id": 2,
+          "owner_kind": "turnout",
+          "owner_id": 1,
+          "name": "normal",
+          "node_id": 2
+        },
+        {
+          "id": 3,
+          "owner_kind": "turnout",
+          "owner_id": 1,
+          "name": "reverse",
+          "node_id": 3
+        }
       ]
     },
     "turnouts": [
       {
         "id": 1,
-        "position": { "x_m": 100.0, "y_m": 20.0 },
+        "position": {
+          "x_m": 100.0,
+          "y_m": 20.0
+        },
         "angle": 0.0,
         "number": 10.0,
         "branch_ratio": 1.0,
-        "ports": { "common": 1, "normal": 2, "reverse": 3 }
+        "ports": {
+          "common": 1,
+          "normal": 2,
+          "reverse": 3
+        }
       }
     ],
     "track_circuits": [
@@ -60,7 +182,11 @@
         "name": "1T",
         "kind": "berth",
         "ranges": [
-          { "edge_id": 3, "from_m": 10.0, "to_m": 190.0 }
+          {
+            "edge_id": 3,
+            "from_m": 10.0,
+            "to_m": 190.0
+          }
         ]
       }
     ],
@@ -69,9 +195,37 @@
         "id": 1,
         "name": "1R",
         "kind": "departure",
-        "location": { "edge_id": 3, "offset_m": 20.0 },
+        "location": {
+          "edge_id": 3,
+          "offset_m": 20.0
+        },
         "direction": "forward",
-        "aspects": ["G", "Y", "R"]
+        "aspects": [
+          "G",
+          "Y",
+          "R"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": 1,
+        "name": "1R",
+        "kind": "departure",
+        "start_signal": 1,
+        "end": {
+          "type": "track_end",
+          "node_id": 5
+        },
+        "path": [
+          3
+        ],
+        "turnout_positions": [],
+        "signal_controls": [
+          1
+        ],
+        "conflicts": [],
+        "approach_lock": null
       }
     ]
   }

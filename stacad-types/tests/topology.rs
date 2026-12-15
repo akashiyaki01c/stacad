@@ -47,6 +47,7 @@ fn minimal_yard() -> StationYard {
         turnouts: vec![],
         track_circuits: vec![],
         signals: vec![],
+        routes: vec![],
     }
 }
 
@@ -134,4 +135,36 @@ fn sample_yard_json_validates() {
     let yard = project.yard.unwrap();
     let issues = validate_station_yard(&yard);
     assert!(issues.is_empty(), "{issues:?}");
+}
+
+#[test]
+fn detects_empty_route_path() {
+    use stacad_types::route::{Route, RouteEnd};
+
+    let mut yard = minimal_yard();
+    yard.signals.push(Signal {
+        id: 1,
+        name: None,
+        kind: SignalKind::Departure,
+        location: TrackLocation {
+            edge_id: 1,
+            offset_m: 0.0,
+        },
+        direction: Direction::Forward,
+        aspects: vec![SignalAspect::G],
+    });
+    yard.routes.push(Route {
+        id: 1,
+        name: "1R".into(),
+        kind: Default::default(),
+        start_signal: 1,
+        end: RouteEnd::TrackEnd { node_id: 2 },
+        path: vec![],
+        turnout_positions: vec![],
+        signal_controls: vec![],
+        conflicts: vec![],
+        approach_lock: None,
+    });
+    let issues = validate_station_yard(&yard);
+    assert!(issues.iter().any(|i| i.code == "E_ROUTE_PATH_EMPTY"));
 }

@@ -1,4 +1,5 @@
 use crate::alignment::Alignment;
+use crate::route::Route;
 use crate::signal::Signal;
 use crate::topology::Topology;
 use crate::track_circuit::TrackCircuit;
@@ -27,4 +28,7 @@ pub struct StationYard {
     /// 信号機
     #[serde(default)]
     pub signals: Vec<Signal>,
+    /// 進路
+    #[serde(default)]
+    pub routes: Vec<Route>,
 }
