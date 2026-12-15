@@ -19,7 +19,7 @@ pub struct AlignmentPoint {
     /// 曲線半径 [m] (0 は直線/折れ点)
     #[serde(default)]
     pub radius_m: f64,
-    /// 緩和曲線長 [m] (現時点では 0 のみ対応)
+    /// 緩和曲線長 [m] (前後それぞれのクロソイド長。0 は円曲線のみ)
     #[serde(default, alias = "trainsition_length", alias = "transition_length_m")]
     pub transition_length_m: f64,
 }
@@ -64,6 +64,57 @@ pub struct CircularCurve {
     pub kp_ec_m: f64,
 }
 
+/// クロソイド緩和曲線セグメント
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransitionSegment {
+    pub ip_id: u32,
+    pub radius_m: f64,
+    /// 片側の緩和曲線長 [m]
+    pub length_m: f64,
+    /// クロソイドパラメータ A^2 = R * L [m^2]
+    pub a_squared_m2: f64,
+    /// +1: 左曲がり (ccw), -1: 右曲がり (cw)
+    pub sign: f64,
+    /// 始点における進行方向角 [rad]（グローバル座標系）
+    pub start_heading_rad: f64,
+    /// true: 曲率 1/R -> 0（出口）, false: 0 -> 1/R（入口）
+    pub decreasing: bool,
+    pub start: Point2,
+    pub end: Point2,
+    pub start_kp_m: f64,
+    pub end_kp_m: f64,
+}
+
+impl TransitionSegment {
+    /// 始点からの距離における進行方向角 [rad]
+    pub fn heading_at_m(&self, distance_m: f64) -> f64 {
+        let u = distance_m.clamp(0.0, self.length_m);
+        self.start_heading_rad + self.heading_delta(u)
+    }
+
+    fn heading_delta(&self, u: f64) -> f64 {
+        if self.decreasing {
+            self.sign * (self.length_m * u - u * u / 2.0) / self.a_squared_m2
+        } else {
+            self.sign * (u * u / 2.0) / self.a_squared_m2
+        }
+    }
+
+    /// 始点からの距離における座標
+    pub fn point_at_m(&self, distance_m: f64) -> Point2 {
+        let u = distance_m.clamp(0.0, self.length_m);
+        let (dx, dy, _) = clothoid_integrate(
+            self.start_heading_rad,
+            self.length_m,
+            self.a_squared_m2,
+            self.sign,
+            self.decreasing,
+            u,
+        );
+        self.start + Vector2::new(Length::new::<meter>(dx), Length::new::<meter>(dy))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum AlignmentSegment {
     Line {
@@ -72,6 +123,7 @@ pub enum AlignmentSegment {
         start_kp_m: f64,
         end_kp_m: f64,
     },
+    Transition(TransitionSegment),
     Arc {
         ip_id: u32,
         center: Point2,
@@ -88,13 +140,17 @@ pub enum AlignmentSegment {
 impl AlignmentSegment {
     pub fn start_kp_m(&self) -> f64 {
         match *self {
-            Self::Line { start_kp_m, .. } | Self::Arc { start_kp_m, .. } => start_kp_m,
+            Self::Line { start_kp_m, .. }
+            | Self::Arc { start_kp_m, .. }
+            | Self::Transition(TransitionSegment { start_kp_m, .. }) => start_kp_m,
         }
     }
 
     pub fn end_kp_m(&self) -> f64 {
         match *self {
-            Self::Line { end_kp_m, .. } | Self::Arc { end_kp_m, .. } => end_kp_m,
+            Self::Line { end_kp_m, .. }
+            | Self::Arc { end_kp_m, .. }
+            | Self::Transition(TransitionSegment { end_kp_m, .. }) => end_kp_m,
         }
     }
 
@@ -130,9 +186,19 @@ pub enum GeometryError {
         ip_id: u32,
         radius_m: f64,
     },
-    TransitionNotSupported {
+    NegativeTransition {
         ip_id: u32,
         transition_length_m: f64,
+    },
+    TransitionWithoutRadius {
+        ip_id: u32,
+        transition_length_m: f64,
+    },
+    TransitionTooLong {
+        ip_id: u32,
+        radius_m: f64,
+        transition_length_m: f64,
+        ia_rad: f64,
     },
     KpOutOfRange {
         kp_m: f64,
@@ -161,12 +227,28 @@ impl std::fmt::Display for GeometryError {
             Self::NegativeRadius { ip_id, radius_m } => {
                 write!(f, "negative radius at ip {ip_id}: {radius_m}")
             }
-            Self::TransitionNotSupported {
+            Self::NegativeTransition {
                 ip_id,
                 transition_length_m,
             } => write!(
                 f,
-                "transition curve not supported at ip {ip_id}: transition_length_m={transition_length_m}"
+                "negative transition length at ip {ip_id}: {transition_length_m}"
+            ),
+            Self::TransitionWithoutRadius {
+                ip_id,
+                transition_length_m,
+            } => write!(
+                f,
+                "transition length at ip {ip_id} requires a positive radius: {transition_length_m}"
+            ),
+            Self::TransitionTooLong {
+                ip_id,
+                radius_m,
+                transition_length_m,
+                ia_rad,
+            } => write!(
+                f,
+                "transition too long at ip {ip_id}: L={transition_length_m}, R={radius_m}, IA={ia_rad}"
             ),
             Self::KpOutOfRange {
                 kp_m,
@@ -178,6 +260,47 @@ impl std::fmt::Display for GeometryError {
 }
 
 impl std::error::Error for GeometryError {}
+
+#[derive(Debug, Clone, PartialEq)]
+struct CurveLayout {
+    ip_id: u32,
+    radius_m: f64,
+    transition_m: f64,
+    a_squared_m2: f64,
+    /// +1: 左曲がり, -1: 右曲がり
+    sign: f64,
+    /// 入口接線点から出口接線点までの接線長 [m]
+    tl_m: f64,
+    /// 円弧長 [m]
+    circle_length_m: f64,
+    /// 入口接線点（TS / L=0 のときは BC）
+    ts: Point2,
+    /// クロソイド→円弧接続点（L=0 のときは ts）
+    cs: Point2,
+    /// 円弧→クロソイド接続点（L=0 のときは sp）
+    ce: Point2,
+    /// 出口接線点（SP / L=0 のときは EC）
+    sp: Point2,
+    center: Point2,
+    /// ローカル座標系での CS 進行方向角 [rad]
+    cs_heading_local_rad: f64,
+    /// グローバル座標系での円弧開始半径角 [rad]
+    arc_start_angle_rad: f64,
+    /// 円弧中心角（符号付き）[rad]
+    arc_delta_rad: f64,
+    /// 進行方向 e1 のグローバル方向角 [rad]
+    alpha_rad: f64,
+}
+
+impl CurveLayout {
+    fn global_start_heading_rad(&self) -> f64 {
+        self.alpha_rad
+    }
+
+    fn global_cs_heading_rad(&self) -> f64 {
+        self.alpha_rad + self.cs_heading_local_rad
+    }
+}
 
 impl Alignment {
     pub fn build(&self) -> Result<BuiltAlignment, GeometryError> {
@@ -206,149 +329,134 @@ impl Alignment {
             });
         }
 
-        // 各IPのTLを事前計算（隣接曲線の干渉チェック用）
-        let mut pre_tl: Vec<Option<f64>> = vec![None; self.points.len()];
-        for (i, tl) in pre_tl
-            .iter_mut()
-            .enumerate()
-            .skip(1)
-            .take(self.points.len().saturating_sub(2))
-        {
-            let cur = &self.points[i];
-            if cur.radius_m == 0.0 {
-                continue;
-            }
-            let p_prev = self.points[i - 1].position();
-            let p_cur = cur.position();
-            let p_next = self.points[i + 1].position();
-            let v1 = p_cur - p_prev;
-            let v2 = p_next - p_cur;
-            if v1.is_zero() || v2.is_zero() {
-                return Err(GeometryError::ZeroVector {
-                    ip_id: Some(cur.id),
-                });
-            }
-            let ia = intersection_angle(v1, v2);
-            let ia_abs = ia.abs();
-            if ia_abs < 1e-9 || (PI - ia_abs).abs() < 1e-9 {
-                return Err(GeometryError::InvalidIntersectionAngle {
-                    ip_id: cur.id,
-                    ia_rad: ia,
-                });
-            }
-            *tl = Some(cur.radius_m * (ia_abs / 2.0).tan());
+        // 各IPの曲線を事前計算（隣接曲線の干渉チェック用）
+        let mut layouts: Vec<Option<CurveLayout>> = vec![None; self.points.len()];
+        for (offset, window) in self.points.windows(3).enumerate() {
+            layouts[offset + 1] = curve_layout(&window[0], &window[1], &window[2])?;
         }
 
-        for i in 1..(self.points.len() - 1) {
-            let prev = &self.points[i - 1];
-            let cur = &self.points[i];
-            let next = &self.points[i + 1];
-
-            let p_prev = prev.position();
+        for (offset, window) in self.points.windows(3).enumerate() {
+            let i = offset + 1;
+            let cur = &window[1];
+            let p_prev = window[0].position();
             let p_cur = cur.position();
-            let p_next = next.position();
+            let p_next = window[2].position();
 
-            let v1 = p_cur - p_prev;
-            let v2 = p_next - p_cur;
-            if v1.is_zero() || v2.is_zero() {
-                return Err(GeometryError::ZeroVector {
-                    ip_id: Some(cur.id),
-                });
-            }
-            if cur.radius_m < 0.0 {
-                return Err(GeometryError::NegativeRadius {
-                    ip_id: cur.id,
-                    radius_m: cur.radius_m,
-                });
-            }
-            if cur.transition_length_m > 0.0 {
-                return Err(GeometryError::TransitionNotSupported {
-                    ip_id: cur.id,
-                    transition_length_m: cur.transition_length_m,
-                });
-            }
-
-            // radius 0 は折れ点として扱う
-            if cur.radius_m == 0.0 {
-                let len = dist_m(current_point, p_cur);
-                if len > 1e-9 {
-                    segments.push(AlignmentSegment::Line {
-                        start: current_point,
-                        end: p_cur,
-                        start_kp_m: current_kp,
-                        end_kp_m: current_kp + len,
-                    });
-                    current_kp += len;
+            let layout = match layouts[i].as_ref() {
+                Some(layout) => layout,
+                None => {
+                    // radius 0 は折れ点として扱う
+                    let len = dist_m(current_point, p_cur);
+                    if len > 1e-9 {
+                        segments.push(AlignmentSegment::Line {
+                            start: current_point,
+                            end: p_cur,
+                            start_kp_m: current_kp,
+                            end_kp_m: current_kp + len,
+                        });
+                        current_kp += len;
+                    }
+                    current_point = p_cur;
+                    continue;
                 }
-                current_point = p_cur;
-                continue;
-            }
+            };
 
-            let curve = calc_circular_curve(i, prev, cur, next, p_prev, p_cur, p_next)?;
-
-            // 直線: current_point -> BC
             let prev_seg_len = dist_m(p_prev, p_cur);
             let next_seg_len = dist_m(p_cur, p_next);
             let next_tl = if i + 1 < self.points.len() - 1 {
-                pre_tl[i + 1].unwrap_or(0.0)
+                layouts[i + 1].as_ref().map(|l| l.tl_m).unwrap_or(0.0)
             } else {
                 0.0
             };
 
-            if curve.tl_m - prev_seg_len > 1e-6 {
+            if layout.tl_m - prev_seg_len > 1e-6 {
                 return Err(GeometryError::CurveTooLong {
                     ip_id: cur.id,
-                    tl_m: curve.tl_m,
+                    tl_m: layout.tl_m,
                     available_m: prev_seg_len,
                     side: "previous",
                 });
             }
-            if curve.tl_m + next_tl - next_seg_len > 1e-6 {
+            if layout.tl_m + next_tl - next_seg_len > 1e-6 {
                 return Err(GeometryError::CurveTooLong {
                     ip_id: cur.id,
-                    tl_m: curve.tl_m + next_tl,
+                    tl_m: layout.tl_m + next_tl,
                     available_m: next_seg_len,
                     side: "next",
                 });
             }
 
-            let line_len = dist_m(current_point, curve.bc);
-            // current_point が前曲線ECの場合、数値誤差でわずかに負になることを許容
+            let line_len = dist_m(current_point, layout.ts);
+            // 数値誤差でわずかに負になることを許容
             if line_len < -1e-6 {
                 return Err(GeometryError::CurveTooLong {
                     ip_id: cur.id,
-                    tl_m: curve.tl_m,
+                    tl_m: layout.tl_m,
                     available_m: dist_m(current_point, p_cur),
                     side: "previous",
                 });
             }
-
             if line_len > 1e-9 {
                 segments.push(AlignmentSegment::Line {
                     start: current_point,
-                    end: curve.bc,
+                    end: layout.ts,
                     start_kp_m: current_kp,
                     end_kp_m: current_kp + line_len,
                 });
                 current_kp += line_len;
             }
 
-            // 円弧
-            let (start_angle, delta_angle) =
-                arc_angles(curve.center, curve.bc, curve.ec, curve.ia_rad);
+            // 入口クロソイド TS -> CS
+            if layout.transition_m > 0.0 {
+                segments.push(AlignmentSegment::Transition(TransitionSegment {
+                    ip_id: cur.id,
+                    radius_m: layout.radius_m,
+                    length_m: layout.transition_m,
+                    a_squared_m2: layout.a_squared_m2,
+                    sign: layout.sign,
+                    start_heading_rad: layout.global_start_heading_rad(),
+                    decreasing: false,
+                    start: layout.ts,
+                    end: layout.cs,
+                    start_kp_m: current_kp,
+                    end_kp_m: current_kp + layout.transition_m,
+                }));
+                current_kp += layout.transition_m;
+            }
+
+            // 円弧 CS -> CE
             segments.push(AlignmentSegment::Arc {
                 ip_id: cur.id,
-                center: curve.center,
-                radius_m: curve.radius_m,
-                bc: curve.bc,
-                ec: curve.ec,
-                start_angle_rad: start_angle,
-                delta_angle_rad: delta_angle,
+                center: layout.center,
+                radius_m: layout.radius_m,
+                bc: layout.cs,
+                ec: layout.ce,
+                start_angle_rad: layout.arc_start_angle_rad,
+                delta_angle_rad: layout.arc_delta_rad,
                 start_kp_m: current_kp,
-                end_kp_m: current_kp + curve.cl_m,
+                end_kp_m: current_kp + layout.circle_length_m,
             });
-            current_kp += curve.cl_m;
-            current_point = curve.ec;
+            current_kp += layout.circle_length_m;
+
+            // 出口クロソイド CE -> SP
+            if layout.transition_m > 0.0 {
+                segments.push(AlignmentSegment::Transition(TransitionSegment {
+                    ip_id: cur.id,
+                    radius_m: layout.radius_m,
+                    length_m: layout.transition_m,
+                    a_squared_m2: layout.a_squared_m2,
+                    sign: layout.sign,
+                    start_heading_rad: layout.global_cs_heading_rad() + layout.arc_delta_rad,
+                    decreasing: true,
+                    start: layout.ce,
+                    end: layout.sp,
+                    start_kp_m: current_kp,
+                    end_kp_m: current_kp + layout.transition_m,
+                }));
+                current_kp += layout.transition_m;
+            }
+
+            current_point = layout.sp;
         }
 
         // 最終点まで
@@ -431,21 +539,41 @@ impl BuiltAlignment {
     }
 }
 
-fn calc_circular_curve(
-    ip_index: usize,
-    _prev: &AlignmentPoint,
+/// 1つのIPに対する S-C-S 曲線レイアウトを計算する。
+/// radius_m == 0 の折れ点は None。
+fn curve_layout(
+    prev: &AlignmentPoint,
     cur: &AlignmentPoint,
-    _next: &AlignmentPoint,
-    p_prev: Point2,
-    p_cur: Point2,
-    p_next: Point2,
-) -> Result<CircularCurve, GeometryError> {
+    next: &AlignmentPoint,
+) -> Result<Option<CurveLayout>, GeometryError> {
+    if cur.radius_m == 0.0 {
+        if cur.transition_length_m > 0.0 {
+            return Err(GeometryError::TransitionWithoutRadius {
+                ip_id: cur.id,
+                transition_length_m: cur.transition_length_m,
+            });
+        }
+        return Ok(None);
+    }
+    if cur.radius_m < 0.0 {
+        return Err(GeometryError::NegativeRadius {
+            ip_id: cur.id,
+            radius_m: cur.radius_m,
+        });
+    }
+    if cur.transition_length_m < 0.0 {
+        return Err(GeometryError::NegativeTransition {
+            ip_id: cur.id,
+            transition_length_m: cur.transition_length_m,
+        });
+    }
+
+    let p_prev = prev.position();
+    let p_cur = cur.position();
+    let p_next = next.position();
     let v1 = p_cur - p_prev;
     let v2 = p_next - p_cur;
     let e1 = v1.try_normalized().ok_or(GeometryError::ZeroVector {
-        ip_id: Some(cur.id),
-    })?;
-    let e2 = v2.try_normalized().ok_or(GeometryError::ZeroVector {
         ip_id: Some(cur.id),
     })?;
 
@@ -459,32 +587,125 @@ fn calc_circular_curve(
     }
 
     let r = cur.radius_m;
-    let tl = r * (ia_abs / 2.0).tan();
-    let cl = r * ia_abs;
-    let bc = p_cur - e1.scale_m(tl);
-    let ec = p_cur + e2.scale_m(tl);
+    let l = cur.transition_length_m;
+    let sign = if ia >= 0.0 { 1.0 } else { -1.0 };
+    // クロソイド角 phi = L / (2R)。出口と入口で 2phi だけ円弧の中心角が減る。
+    let phi = if l > 0.0 { l / (2.0 * r) } else { 0.0 };
+    let circle_angle_abs = ia_abs - 2.0 * phi;
+    if circle_angle_abs <= 1e-9 {
+        return Err(GeometryError::TransitionTooLong {
+            ip_id: cur.id,
+            radius_m: r,
+            transition_length_m: l,
+            ia_rad: ia,
+        });
+    }
 
-    // 曲線中心: BC から法線方向に R（左曲がり=+IA なら e1の左法線、右曲がりなら右法線）
-    let n1 = if ia >= 0.0 {
-        e1.left_normal()
+    let a2 = r * l;
+    let arc_delta = sign * circle_angle_abs;
+    let circle_length = r * circle_angle_abs;
+
+    // ローカル座標系: TS を原点、e1 を +x 方向とする。
+    let (cs_x, cs_y, cs_heading_local) = if l > 0.0 {
+        clothoid_integrate(0.0, l, a2, sign, false, l)
     } else {
-        e1.right_normal()
+        (0.0, 0.0, 0.0)
     };
-    let center = bc + n1.scale_m(r);
 
-    Ok(CircularCurve {
-        ip_index,
+    // 円中心: CS から進行方向の左/右法線へ R
+    let center_x = cs_x - r * phi.sin();
+    let center_y = cs_y + sign * r * phi.cos();
+    let arc_start_local = cs_heading_local - sign * PI / 2.0;
+    let ce_x = center_x + r * (arc_start_local + arc_delta).cos();
+    let ce_y = center_y + r * (arc_start_local + arc_delta).sin();
+
+    // 出口クロソイド: 進行方向 ia - sign*phi から ia まで曲率を減らす
+    let (exit_dx, exit_dy, _) = if l > 0.0 {
+        let h0 = ia - sign * phi;
+        clothoid_integrate(h0, l, a2, sign, true, l)
+    } else {
+        (0.0, 0.0, ia)
+    };
+    let sp_x = ce_x + exit_dx;
+    let sp_y = ce_y + exit_dy;
+
+    // 出口接線と入口接線(x軸)の交点が PI。その距離が接線長 T。
+    let tl = sp_x - sp_y / ia.tan();
+
+    let alpha = e1.angle_rad();
+    let ts = p_cur - e1.scale_m(tl);
+    let cos_a = alpha.cos();
+    let sin_a = alpha.sin();
+    let to_global = |x: f64, y: f64| {
+        ts + Vector2::new(
+            Length::new::<meter>(x * cos_a - y * sin_a),
+            Length::new::<meter>(x * sin_a + y * cos_a),
+        )
+    };
+
+    Ok(Some(CurveLayout {
         ip_id: cur.id,
-        ia_rad: ia,
-        tl_m: tl,
-        cl_m: cl,
-        bc,
-        ec,
-        center,
         radius_m: r,
-        kp_bc_m: 0.0,
-        kp_ec_m: 0.0,
-    })
+        transition_m: l,
+        a_squared_m2: a2,
+        sign,
+        tl_m: tl,
+        circle_length_m: circle_length,
+        ts,
+        cs: to_global(cs_x, cs_y),
+        ce: to_global(ce_x, ce_y),
+        sp: to_global(sp_x, sp_y),
+        center: to_global(center_x, center_y),
+        cs_heading_local_rad: cs_heading_local,
+        arc_start_angle_rad: normalize_angle_signed(arc_start_local + alpha),
+        arc_delta_rad: arc_delta,
+        alpha_rad: alpha,
+    }))
+}
+
+/// クロソイド上の変位 (dx, dy) と進行方向角を数値積分（Simpson）で求める
+fn clothoid_integrate(
+    heading0_rad: f64,
+    length_m: f64,
+    a_squared_m2: f64,
+    sign: f64,
+    decreasing: bool,
+    distance_m: f64,
+) -> (f64, f64, f64) {
+    let u = distance_m.clamp(0.0, length_m);
+    let heading_delta = |t: f64| {
+        if decreasing {
+            sign * (length_m * t - t * t / 2.0) / a_squared_m2
+        } else {
+            sign * (t * t / 2.0) / a_squared_m2
+        }
+    };
+    if u <= 0.0 || a_squared_m2 <= 0.0 {
+        return (0.0, 0.0, heading0_rad);
+    }
+
+    let n = 128usize;
+    let ds = u / n as f64;
+    let mut sx = 0.0;
+    let mut sy = 0.0;
+    for i in 0..=n {
+        let t = i as f64 * ds;
+        let h = heading0_rad + heading_delta(t);
+        let w = if i == 0 || i == n {
+            1.0
+        } else if i % 2 == 1 {
+            4.0
+        } else {
+            2.0
+        };
+        sx += w * h.cos();
+        sy += w * h.sin();
+    }
+    (
+        sx * ds / 3.0,
+        sy * ds / 3.0,
+        heading0_rad + heading_delta(u),
+    )
 }
 
 fn intersection_angle(v1: Vector2, v2: Vector2) -> f64 {
@@ -495,32 +716,6 @@ fn intersection_angle(v1: Vector2, v2: Vector2) -> f64 {
                     + v1.y.get::<meter>() * v2.y.get::<meter>(),
             ),
     )
-}
-
-fn arc_angles(center: Point2, bc: Point2, ec: Point2, ia_rad: f64) -> (f64, f64) {
-    let start = (bc.y - center.y)
-        .get::<meter>()
-        .atan2((bc.x - center.x).get::<meter>());
-    let mut delta = ia_rad; // signed: +ccw, -cw
-    // 念のため終点整合を確認し、数値誤差が大きい場合は終点角から補正
-    let end = (ec.y - center.y)
-        .get::<meter>()
-        .atan2((ec.x - center.x).get::<meter>());
-    let end_by_delta = normalize_angle_signed(start + delta);
-    let diff = normalize_angle_signed(end - end_by_delta);
-    if diff.abs() > 1e-6 {
-        // end から delta を再構成（符号は ia）
-        let mut d = normalize_angle_signed(end - start);
-        if ia_rad >= 0.0 {
-            if d < -1e-9 {
-                d += 2.0 * PI;
-            }
-        } else if d > 1e-9 {
-            d -= 2.0 * PI;
-        }
-        delta = d;
-    }
-    (start, delta)
 }
 
 fn point_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Point2 {
@@ -539,6 +734,7 @@ fn point_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Point2 {
             let v = end - start;
             start + v * t
         }
+        AlignmentSegment::Transition(ref seg) => seg.point_at_m(kp_m - seg.start_kp_m),
         AlignmentSegment::Arc {
             center,
             radius_m,
@@ -564,6 +760,10 @@ fn tangent_on_segment(seg: &AlignmentSegment, kp_m: f64) -> Result<UnitVector2, 
         AlignmentSegment::Line { start, end, .. } => (end - start)
             .try_normalized()
             .ok_or(GeometryError::ZeroVector { ip_id: None }),
+        AlignmentSegment::Transition(ref seg) => {
+            let h = seg.heading_at_m(kp_m - seg.start_kp_m);
+            Ok(UnitVector2::new(h.cos(), h.sin()))
+        }
         AlignmentSegment::Arc {
             center,
             radius_m,
@@ -616,9 +816,4 @@ fn normalize_angle_signed(mut a: f64) -> f64 {
         return PI;
     }
     a
-}
-
-fn _vector_to_unit(v: Vector2) -> Result<UnitVector2, GeometryError> {
-    v.try_normalized()
-        .ok_or(GeometryError::ZeroVector { ip_id: None })
 }

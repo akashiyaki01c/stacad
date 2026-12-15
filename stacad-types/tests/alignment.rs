@@ -184,17 +184,139 @@ fn validation_ok() {
     assert!(issues.is_empty(), "{issues:?}");
 }
 
-#[test]
-fn validation_detects_transition_not_supported() {
+fn transition_alignment() -> Alignment {
     let mut a = sample_alignment();
+    a.points[1].transition_length_m = 10.0;
+    a
+}
+
+#[test]
+fn build_transition_segments() {
+    let built = transition_alignment().build().unwrap();
+    // 直線 -> 入口クロソイド -> 円弧 -> 出口クロソイド -> 直線
+    assert_eq!(built.segments.len(), 5);
+    assert!(matches!(built.segments[0], AlignmentSegment::Line { .. }));
+    match &built.segments[1] {
+        AlignmentSegment::Transition(t) => {
+            assert_eq!(t.ip_id, 2);
+            assert_eq!(t.radius_m, 50.0);
+            assert_eq!(t.length_m, 10.0);
+            assert_eq!(t.a_squared_m2, 500.0);
+            assert_eq!(t.sign, -1.0);
+            assert!(!t.decreasing);
+        }
+        _ => panic!("expected entry transition"),
+    }
+    match &built.segments[2] {
+        AlignmentSegment::Arc {
+            radius_m,
+            delta_angle_rad,
+            ..
+        } => {
+            assert_eq!(*radius_m, 50.0);
+            // 円弧中心角 = |IA| - L/R
+            let expected = -(0.4636476090008061_f64 - 10.0 / 50.0);
+            assert!((delta_angle_rad - expected).abs() < 1e-9);
+        }
+        _ => panic!("expected arc"),
+    }
+    match &built.segments[3] {
+        AlignmentSegment::Transition(t) => assert!(t.decreasing),
+        _ => panic!("expected exit transition"),
+    }
+    assert!(matches!(built.segments[4], AlignmentSegment::Line { .. }));
+
+    let sum: f64 = built.segments.iter().map(|s| s.length_m()).sum();
+    assert!((sum - built.total_length_m).abs() < 1e-6);
+}
+
+#[test]
+fn transition_tangent_continuity() {
+    let built = transition_alignment().build().unwrap();
+    for pair in built.segments.windows(2) {
+        let kp = pair[0].end_kp_m();
+        let a = built.tangent_at(kp - 1e-4).unwrap();
+        let b = built.tangent_at(kp + 1e-4).unwrap();
+        let dot = a.x * b.x + a.y * b.y;
+        assert!(dot > 0.999999, "tangent discontinuity at kp {kp}: {dot}");
+    }
+    let start = built.tangent_at(built.start_kp_m()).unwrap();
+    let end = built.tangent_at(built.end_kp_m()).unwrap();
+    // 始点は e1 方向、終点は e2 方向
+    let expected_cos = 100.0 / 12500.0_f64.sqrt();
+    assert!((start.x - expected_cos).abs() < 1e-6);
+    assert!((end.y - 0.0).abs() < 1e-6);
+}
+
+#[test]
+fn transition_lrs_is_arc_length() {
+    let built = transition_alignment().build().unwrap();
+    let min = built.start_kp_m();
+    let max = built.end_kp_m();
+    let steps = 200;
+    let ds = (max - min) / steps as f64;
+    let mut prev = built.point_at(min).unwrap();
+    for i in 1..=steps {
+        let kp = min + ds * i as f64;
+        let p = built.point_at(kp).unwrap();
+        let d = ((p.x - prev.x).get::<uom::si::length::meter>().powi(2)
+            + (p.y - prev.y).get::<uom::si::length::meter>().powi(2))
+        .sqrt();
+        assert!(
+            (d - ds).abs() < 2e-3,
+            "arc-length parameterization broken at kp {kp}: {d} vs {ds}"
+        );
+        prev = p;
+    }
+}
+
+#[test]
+fn transition_arc_points_on_circle() {
+    let built = transition_alignment().build().unwrap();
+    let arc = match &built.segments[2] {
+        AlignmentSegment::Arc {
+            center, radius_m, ..
+        } => (*center, *radius_m),
+        _ => unreachable!(),
+    };
+    let seg = &built.segments[2];
+    for i in 0..=10 {
+        let kp = seg.start_kp_m() + (seg.end_kp_m() - seg.start_kp_m()) * (i as f64 / 10.0);
+        let p = built.point_at(kp).unwrap();
+        let d = ((p.x - arc.0.x).get::<uom::si::length::meter>().powi(2)
+            + (p.y - arc.0.y).get::<uom::si::length::meter>().powi(2))
+        .sqrt();
+        assert!((d - arc.1).abs() < 1e-6, "arc point off circle: {d}");
+    }
+}
+
+#[test]
+fn validation_accepts_transition() {
+    let issues = validate_alignments(&[transition_alignment()]);
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+#[test]
+fn validation_detects_transition_too_long() {
+    let mut a = transition_alignment();
+    // |IA| = 0.4636 rad に対して L/R = 0.5 以上なら円弧が消える
+    a.points[1].transition_length_m = 30.0;
+    let issues = validate_alignments(&[a]);
+    assert!(issues.iter().any(|i| i.code == "E_TRANSITION_TOO_LONG"));
+    assert!(issues.iter().any(|i| i.severity == Severity::Error));
+}
+
+#[test]
+fn validation_detects_transition_without_radius() {
+    let mut a = sample_alignment();
+    a.points[1].radius_m = 0.0;
     a.points[1].transition_length_m = 10.0;
     let issues = validate_alignments(&[a]);
     assert!(
         issues
             .iter()
-            .any(|i| i.code == "E_TRANSITION_NOT_SUPPORTED")
+            .any(|i| i.code == "E_TRANSITION_WITHOUT_RADIUS")
     );
-    assert!(issues.iter().any(|i| i.severity == Severity::Error));
 }
 
 #[test]
@@ -258,4 +380,52 @@ fn load_station_yard_sample() {
     let p = built.point_at(0.0).unwrap();
     assert_eq!(meters(p.x.get::<uom::si::length::meter>()), 0.0);
     assert_eq!(meters(p.y.get::<uom::si::length::meter>()), 0.0);
+}
+
+#[test]
+fn left_hand_transition() {
+    let a = Alignment {
+        id: 2,
+        name: None,
+        start_kp_m: 0.0,
+        points: vec![
+            AlignmentPoint {
+                id: 1,
+                x_m: 0.0,
+                y_m: 0.0,
+                radius_m: 0.0,
+                transition_length_m: 0.0,
+            },
+            AlignmentPoint {
+                id: 2,
+                x_m: 100.0,
+                y_m: 0.0,
+                radius_m: 100.0,
+                transition_length_m: 10.0,
+            },
+            AlignmentPoint {
+                id: 3,
+                x_m: 150.0,
+                y_m: 50.0,
+                radius_m: 0.0,
+                transition_length_m: 0.0,
+            },
+        ],
+    };
+    let issues = validate_alignments(std::slice::from_ref(&a));
+    assert!(issues.is_empty(), "{issues:?}");
+    let built = a.build().unwrap();
+    match &built.segments[1] {
+        AlignmentSegment::Transition(t) => assert_eq!(t.sign, 1.0),
+        _ => panic!("expected entry transition"),
+    }
+    for pair in built.segments.windows(2) {
+        let kp = pair[0].end_kp_m();
+        let x = built.tangent_at(kp - 1e-4).unwrap();
+        let y = built.tangent_at(kp + 1e-4).unwrap();
+        assert!(x.x * y.x + x.y * y.y > 0.999999);
+    }
+    let end = built.point_at(built.end_kp_m()).unwrap();
+    assert_eq!(meters(end.x.get::<uom::si::length::meter>()), 150.0);
+    assert_eq!(meters(end.y.get::<uom::si::length::meter>()), 50.0);
 }

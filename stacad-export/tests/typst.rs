@@ -49,3 +49,14 @@ fn render_typst_rejects_invalid_alignment() {
     a.points.clear();
     assert!(render_alignments_typst("テスト", &[a], &TypstOptions::default()).is_err());
 }
+
+#[test]
+fn render_transition_labels() {
+    let mut a = sample();
+    a.points[1].transition_length_m = 10.0;
+    let typ = render_alignments_typst("緩和曲線", &[a], &TypstOptions::default()).unwrap();
+    assert!(typ.contains("TS2"));
+    assert!(typ.contains("CS2"));
+    assert!(typ.contains("CE2"));
+    assert!(typ.contains("SP2"));
+}

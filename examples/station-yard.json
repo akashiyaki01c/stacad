@@ -21,7 +21,7 @@
             "x_m": 100.0,
             "y_m": 50.0,
             "radius_m": 50.0,
-            "transition_length_m": 0.0
+            "transition_length_m": 10.0
           },
           {
             "id": 3,

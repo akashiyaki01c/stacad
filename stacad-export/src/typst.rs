@@ -2,7 +2,6 @@ use std::fmt::Write;
 
 use stacad_types::alignment::{Alignment, AlignmentSegment, BuiltAlignment, GeometryError};
 use stacad_types::point::Point2;
-use uom::si::f64::Length;
 use uom::si::length::meter;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,7 +45,7 @@ impl Bounds {
         };
         for ba in built {
             for seg in &ba.segments {
-                for p in segment_points(seg, TypstOptions::default().arc_step_rad) {
+                for p in segment_points(ba, seg, TypstOptions::default().arc_step_rad) {
                     b.add(p);
                 }
             }
@@ -210,7 +209,7 @@ fn render_svg(
     for (idx, (alignment, ba)) in alignments.iter().zip(built.iter()).enumerate() {
         let color = palette(idx);
         for seg in &ba.segments {
-            let pts = segment_points(seg, options.arc_step_rad);
+            let pts = segment_points(ba, seg, options.arc_step_rad);
             let points: Vec<String> = pts
                 .iter()
                 .map(|p| {
@@ -265,8 +264,29 @@ fn render_svg(
                 }
             }
 
+            if let AlignmentSegment::Transition(t) = seg {
+                let labels = if t.decreasing {
+                    [("CE", t.start), ("SP", t.end)]
+                } else {
+                    [("TS", t.start), ("CS", t.end)]
+                };
+                for (label, p) in labels {
+                    let (u, v) = to_canvas_m(p, b, scale);
+                    writeln!(s, "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.2\" fill=\"#0a8\"/>").unwrap();
+                    writeln!(
+                        s,
+                        "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"#0a8\">{}{}</text>",
+                        fmt_num(u + 2.0),
+                        fmt_num(v - 2.0),
+                        label,
+                        t.ip_id
+                    )
+                    .unwrap();
+                }
+            }
+
             let kp = (seg.start_kp_m() + seg.end_kp_m()) / 2.0;
-            let p = mid_point(seg, options.arc_step_rad);
+            let p = mid_point(ba, seg, options.arc_step_rad);
             let (u, v) = to_canvas_m(p, b, scale);
             writeln!(
                 s,
@@ -299,45 +319,30 @@ fn render_svg(
     s
 }
 
-fn segment_points(seg: &AlignmentSegment, arc_step_rad: f64) -> Vec<Point2> {
-    match *seg {
-        AlignmentSegment::Line { start, end, .. } => vec![start, end],
+fn segment_points(ba: &BuiltAlignment, seg: &AlignmentSegment, arc_step_rad: f64) -> Vec<Point2> {
+    let steps = match *seg {
+        AlignmentSegment::Line { .. } => 1,
         AlignmentSegment::Arc {
-            center,
-            radius_m,
-            start_angle_rad,
-            delta_angle_rad,
-            ..
-        } => {
-            let steps = ((delta_angle_rad.abs() / arc_step_rad).ceil() as usize).clamp(2, 360);
-            (0..=steps)
-                .map(|i| {
-                    let a = start_angle_rad + delta_angle_rad * (i as f64 / steps as f64);
-                    point_on_circle(center, radius_m, a)
-                })
-                .collect()
+            delta_angle_rad, ..
+        } => ((delta_angle_rad.abs() / arc_step_rad).ceil() as usize).clamp(2, 360),
+        AlignmentSegment::Transition(ref t) => {
+            let angle = t.length_m * t.length_m / (2.0 * t.a_squared_m2);
+            ((angle / arc_step_rad).ceil() as usize).clamp(2, 360)
         }
-    }
+    };
+    let a = seg.start_kp_m();
+    let b = seg.end_kp_m();
+    (0..=steps)
+        .map(|i| {
+            ba.point_at(a + (b - a) * (i as f64 / steps as f64))
+                .expect("segment kp should be in range")
+        })
+        .collect()
 }
 
-fn mid_point(seg: &AlignmentSegment, arc_step_rad: f64) -> Point2 {
-    match *seg {
-        AlignmentSegment::Line { start, end, .. } => Point2::new(
-            start.x + (end.x - start.x) * 0.5,
-            start.y + (end.y - start.y) * 0.5,
-        ),
-        AlignmentSegment::Arc { .. } => {
-            let pts = segment_points(seg, arc_step_rad);
-            pts[pts.len() / 2]
-        }
-    }
-}
-
-fn point_on_circle(center: Point2, radius_m: f64, angle_rad: f64) -> Point2 {
-    Point2::new(
-        center.x + Length::new::<meter>(radius_m * angle_rad.cos()),
-        center.y + Length::new::<meter>(radius_m * angle_rad.sin()),
-    )
+fn mid_point(ba: &BuiltAlignment, seg: &AlignmentSegment, arc_step_rad: f64) -> Point2 {
+    let pts = segment_points(ba, seg, arc_step_rad);
+    pts[pts.len() / 2]
 }
 
 fn to_canvas(x_m: f64, y_m: f64, b: &Bounds, scale: f64) -> (f64, f64) {

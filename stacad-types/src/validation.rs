@@ -75,11 +75,11 @@ pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
                 Some(p.id),
             ));
         }
-        if p.transition_length_m > 0.0 {
+        if p.transition_length_m > 0.0 && p.radius_m == 0.0 {
             issues.push(ValidationIssue::error(
-                "E_TRANSITION_NOT_SUPPORTED",
+                "E_TRANSITION_WITHOUT_RADIUS",
                 format!(
-                    "point {} has transition_length_m={} but transitions are not supported yet",
+                    "point {} has transition_length_m={} but radius_m is 0",
                     p.id, p.transition_length_m
                 ),
                 Some(alignment.id),
@@ -99,6 +99,31 @@ pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
                 format!("points {} and {} have duplicate positions", a.id, b.id),
                 Some(alignment.id),
                 Some(b.id),
+            ));
+        }
+    }
+
+    // 緩和曲線が交会角に対して長すぎないか（円弧が残るか）
+    for w in alignment.points.windows(3) {
+        let cur = &w[1];
+        if cur.radius_m <= 0.0 || cur.transition_length_m <= 0.0 {
+            continue;
+        }
+        let v1x = cur.x_m - w[0].x_m;
+        let v1y = cur.y_m - w[0].y_m;
+        let v2x = w[2].x_m - cur.x_m;
+        let v2y = w[2].y_m - cur.y_m;
+        let ia = (v1x * v2y - v1y * v2x).atan2(v1x * v2x + v1y * v2y).abs();
+        let phi = cur.transition_length_m / (2.0 * cur.radius_m);
+        if 2.0 * phi >= ia {
+            issues.push(ValidationIssue::error(
+                "E_TRANSITION_TOO_LONG",
+                format!(
+                    "point {} has transition_length_m={} with radius_m={} but IA={} rad",
+                    cur.id, cur.transition_length_m, cur.radius_m, ia
+                ),
+                Some(alignment.id),
+                Some(cur.id),
             ));
         }
     }
