@@ -250,6 +250,30 @@ fn eight_turnout_crossover() {
     let tan_theta = theta.tan();
     let d = 6.0; // 線路間隔 [m]
 
+    fn straight(id: u32, name: &str, y: f64) -> Alignment {
+        Alignment {
+            id,
+            name: Some(name.into()),
+            start_kp_m: 0.0,
+            points: vec![
+                AlignmentPoint {
+                    id: 1,
+                    x_m: -40.0,
+                    y_m: y,
+                    radius_m: 0.0,
+                    transition_length_m: 0.0,
+                },
+                AlignmentPoint {
+                    id: 2,
+                    x_m: 140.0,
+                    y_m: y,
+                    radius_m: 0.0,
+                    transition_length_m: 0.0,
+                },
+            ],
+        }
+    }
+
     // 渡り線の線形: T1 分岐端 (0,0) から T2 分岐端 (100,6) まで。
     // 両端の接線方向は +theta / -theta で、中間に 2 つの円弧（S字）を配置する。
     let crossover = Alignment {
@@ -291,118 +315,199 @@ fn eight_turnout_crossover() {
     assert_eq!(built.segments.len(), 5);
 
     let mut yard = minimal_yard();
-    // 渡り線のノード・エッジを追加
-    yard.topology.nodes.extend([
+    // 2台の分岐器に対応する本線2本＋渡り線の計3線形
+    yard.alignments = vec![
+        straight(1, "下り本線（T1を通過）", 0.0),
+        straight(2, "上り本線（T2を通過）", d),
+        crossover,
+    ];
+
+    // ノード: 両本線の両端 + 各分岐器のcommon/normal/reverse
+    yard.topology.nodes = vec![
+        Node {
+            id: 1,
+            kind: NodeKind::Endpoint,
+            position: Some(p(-40.0, 0.0)),
+            name: Some("下り本線西端".into()),
+        },
+        Node {
+            id: 2,
+            kind: NodeKind::Junction,
+            position: Some(p(-20.0, 0.0)),
+            name: Some("T1共通端".into()),
+        },
         Node {
             id: 3,
+            kind: NodeKind::Junction,
+            position: Some(p(20.0, 0.0)),
+            name: Some("T1定位端".into()),
+        },
+        Node {
+            id: 4,
+            kind: NodeKind::Endpoint,
+            position: Some(p(140.0, 0.0)),
+            name: Some("下り本線東端".into()),
+        },
+        Node {
+            id: 5,
             kind: NodeKind::Junction,
             position: Some(p(0.0, 0.0)),
             name: Some("T1分岐端".into()),
         },
         Node {
-            id: 4,
+            id: 6,
             kind: NodeKind::Junction,
             position: Some(p(100.0, d)),
             name: Some("T2分岐端".into()),
         },
         Node {
-            id: 5,
+            id: 7,
+            kind: NodeKind::Junction,
+            position: Some(p(80.0, d)),
+            name: Some("T2定位端".into()),
+        },
+        Node {
+            id: 8,
             kind: NodeKind::Endpoint,
             position: Some(p(140.0, d)),
+            name: Some("上り本線東端".into()),
+        },
+        Node {
+            id: 9,
+            kind: NodeKind::Junction,
+            position: Some(p(120.0, d)),
             name: Some("T2共通端".into()),
         },
         Node {
-            id: 6,
+            id: 10,
             kind: NodeKind::Endpoint,
-            position: Some(p(60.0, d)),
-            name: Some("T2定位端".into()),
+            position: Some(p(-40.0, d)),
+            name: Some("上り本線西端".into()),
         },
-    ]);
-    yard.topology.edges.extend([
+    ];
+    // エッジ: T1手前 / T1定位側 / 渡り線 / T2定位側 / T2手前 の5本
+    yard.topology.edges = vec![
+        Edge {
+            id: 1,
+            name: Some("T1手前".into()),
+            from_node: 1,
+            to_node: 2,
+            alignment_id: Some(1),
+            start_kp_m: 0.0,
+            end_kp_m: 20.0,
+            length_m: None,
+        },
         Edge {
             id: 2,
-            name: None,
-            from_node: 1,
-            to_node: 3,
-            alignment_id: None,
-            start_kp_m: 0.0,
-            end_kp_m: 0.0,
-            length_m: Some(20.0),
+            name: Some("T1定位側".into()),
+            from_node: 3,
+            to_node: 4,
+            alignment_id: Some(1),
+            start_kp_m: 60.0,
+            end_kp_m: 180.0,
+            length_m: None,
         },
         Edge {
             id: 3,
             name: Some("8番-8番渡り線".into()),
-            from_node: 3,
-            to_node: 4,
+            from_node: 5,
+            to_node: 6,
             alignment_id: Some(10),
             start_kp_m: 0.0,
-            end_kp_m: 0.0,
-            length_m: Some(101.0),
+            end_kp_m: 101.0,
+            length_m: None,
         },
         Edge {
             id: 4,
-            name: None,
-            from_node: 4,
-            to_node: 5,
-            alignment_id: None,
+            name: Some("T2定位側".into()),
+            from_node: 10,
+            to_node: 7,
+            alignment_id: Some(2),
             start_kp_m: 0.0,
-            end_kp_m: 0.0,
-            length_m: Some(20.0),
+            end_kp_m: 120.0,
+            length_m: None,
         },
-    ]);
-
-    // 8番分岐器を 2 台定義する
-    yard.turnouts.push(Turnout {
-        id: 1,
-        position: p(0.0, 0.0),
-        angle: 0.0,
-        number: 8.0,
-        branch_ratio: 1.0,
-        ports: Some(TurnoutPorts {
-            common: 1,
-            normal: 2,
-            reverse: 3,
-        }),
-    });
-    yard.turnouts.push(Turnout {
-        id: 2,
-        position: p(100.0, d),
-        angle: std::f64::consts::PI,
-        number: 8.0,
-        branch_ratio: 1.0,
-        ports: Some(TurnoutPorts {
-            common: 5,
-            normal: 6,
-            reverse: 4,
-        }),
-    });
-
-    // topology ports をintegrated（片方だけでもチェックが効くよう、T1 のみ登録）
+        Edge {
+            id: 5,
+            name: Some("T2手前".into()),
+            from_node: 9,
+            to_node: 8,
+            alignment_id: Some(2),
+            start_kp_m: 160.0,
+            end_kp_m: 180.0,
+            length_m: None,
+        },
+    ];
+    yard.turnouts = vec![
+        Turnout {
+            id: 1,
+            position: p(0.0, 0.0),
+            angle: 0.0,
+            number: 8.0,
+            branch_ratio: 1.0,
+            ports: Some(TurnoutPorts {
+                common: 2,
+                normal: 3,
+                reverse: 5,
+            }),
+        },
+        Turnout {
+            id: 2,
+            position: p(100.0, d),
+            angle: std::f64::consts::PI,
+            number: 8.0,
+            branch_ratio: 1.0,
+            ports: Some(TurnoutPorts {
+                common: 9,
+                normal: 7,
+                reverse: 6,
+            }),
+        },
+    ];
     yard.topology.ports = vec![
         Port {
             id: 1,
             owner_kind: PortOwnerKind::Turnout,
             owner_id: 1,
             name: "common".into(),
-            node_id: 1,
+            node_id: 2,
         },
         Port {
             id: 2,
             owner_kind: PortOwnerKind::Turnout,
             owner_id: 1,
             name: "normal".into(),
-            node_id: 2,
+            node_id: 3,
         },
         Port {
             id: 3,
             owner_kind: PortOwnerKind::Turnout,
             owner_id: 1,
             name: "reverse".into(),
-            node_id: 3,
+            node_id: 5,
+        },
+        Port {
+            id: 4,
+            owner_kind: PortOwnerKind::Turnout,
+            owner_id: 2,
+            name: "common".into(),
+            node_id: 9,
+        },
+        Port {
+            id: 5,
+            owner_kind: PortOwnerKind::Turnout,
+            owner_id: 2,
+            name: "normal".into(),
+            node_id: 7,
+        },
+        Port {
+            id: 6,
+            owner_kind: PortOwnerKind::Turnout,
+            owner_id: 2,
+            name: "reverse".into(),
+            node_id: 6,
         },
     ];
-
-    yard.alignments.push(crossover);
 
     let issues = validate_station_yard(&yard);
     assert!(issues.is_empty(), "{issues:?}");
@@ -419,6 +524,8 @@ fn crossover_example_json_validates() {
     let yard = project.yard.unwrap();
     assert_eq!(yard.turnouts.len(), 2);
     assert!(yard.turnouts.iter().all(|t| t.number == 8.0));
+    // 2本の本線（各分岐器の定位側）+ 1本の渡り線
+    assert_eq!(yard.alignments.len(), 3);
     let issues = validate_station_yard(&yard);
     assert!(issues.is_empty(), "{issues:?}");
 }
