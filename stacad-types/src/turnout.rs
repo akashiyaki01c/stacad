@@ -8,8 +8,8 @@ pub struct Turnout {
 	pub position: Point2,
 	/// 分岐器対向端の角度 [rad]
 	pub angle: f64,
-	/// 分岐側の曲線半径 [m]
-	pub branch_radius: f64,
-	/// 直線側の曲線半径 [m]
-	pub main_radius: f64,
+	/// 分岐器の番数 [#]
+	pub number: f64,
+	/// 分岐側角度の割合 [0-1] 1なら片開き、0.5なら両開き
+	pub branch_ratio: f64,
 }
