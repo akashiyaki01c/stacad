@@ -3,6 +3,7 @@ pub mod ip;
 pub mod point;
 pub mod project;
 pub mod station;
+pub mod station_yard;
 pub mod track;
 pub mod turnout;
 pub mod unit_vector;

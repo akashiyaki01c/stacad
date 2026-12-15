@@ -240,3 +240,22 @@ fn intersection_angle_normalization() {
         _ => unreachable!(),
     }
 }
+
+#[test]
+fn load_station_yard_sample() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/station-yard.json");
+    let json = std::fs::read_to_string(path).unwrap();
+    let project: AlignmentProject = serde_json::from_str(&json).unwrap();
+
+    let yard = project.yard.expect("yard should exist in sample");
+    assert_eq!(yard.id, 1);
+    assert_eq!(yard.alignments.len(), 2);
+
+    let issues = stacad_types::validation::validate_alignments(&yard.alignments);
+    assert!(issues.is_empty(), "{issues:?}");
+
+    let built = yard.alignments[0].build().unwrap();
+    let p = built.point_at(0.0).unwrap();
+    assert_eq!(meters(p.x.get::<uom::si::length::meter>()), 0.0);
+    assert_eq!(meters(p.y.get::<uom::si::length::meter>()), 0.0);
+}

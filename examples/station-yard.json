@@ -1,0 +1,28 @@
+{
+  "schema_version": "0.1.0",
+  "yard": {
+    "id": 1,
+    "name": "サンプル駅",
+    "alignments": [
+      {
+        "id": 1,
+        "name": "上り本線",
+        "start_kp_m": 0.0,
+        "points": [
+          { "id": 1, "x_m": 0.0, "y_m": 0.0, "radius_m": 0.0, "transition_length_m": 0.0 },
+          { "id": 2, "x_m": 100.0, "y_m": 50.0, "radius_m": 50.0, "transition_length_m": 0.0 },
+          { "id": 3, "x_m": 200.0, "y_m": 50.0, "radius_m": 0.0, "transition_length_m": 0.0 }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "1番線",
+        "start_kp_m": 0.0,
+        "points": [
+          { "id": 1, "x_m": 0.0, "y_m": -10.0, "radius_m": 0.0, "transition_length_m": 0.0 },
+          { "id": 2, "x_m": 200.0, "y_m": -10.0, "radius_m": 0.0, "transition_length_m": 0.0 }
+        ]
+      }
+    ]
+  }
+}
