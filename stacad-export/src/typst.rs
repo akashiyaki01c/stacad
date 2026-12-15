@@ -1,6 +1,8 @@
 use std::fmt::Write;
 
-use stacad_types::alignment::{Alignment, AlignmentSegment, BuiltAlignment, GeometryError};
+use stacad_types::alignment::{
+    Alignment, AlignmentPoint, AlignmentSegment, BuiltAlignment, GeometryError,
+};
 use stacad_types::point::Point2;
 use stacad_types::station_yard::StationYard;
 use stacad_types::turnout::{JAPANESE_GAUGE_M, TurnoutGeometry};
@@ -117,35 +119,38 @@ pub fn render_alignments_typst(
     alignments: &[Alignment],
     options: &TypstOptions,
 ) -> Result<String, GeometryError> {
-    render_with_turnouts(title, alignments, &[], options)
+    let built: Vec<BuiltAlignment> = alignments
+        .iter()
+        .map(|a| a.build())
+        .collect::<Result<_, GeometryError>>()?;
+    render_with_built(title, alignments, &built, &[], true, options)
 }
 
-/// 駅構内モデル（分岐器を含む）を描画する
+/// 駅構内モデル（分岐器を含む）を描画する。
+/// 線形の始点・終点は topology / 分岐器制約から導出する。
 pub fn render_station_yard_typst(
     title: &str,
     yard: &StationYard,
     options: &TypstOptions,
 ) -> Result<String, GeometryError> {
+    let built = yard.built_alignments()?;
     let geometries: Vec<TurnoutGeometry> = yard
         .turnouts
         .iter()
         .map(|t| t.geometry_with_topology(&yard.topology, JAPANESE_GAUGE_M))
         .collect();
-    render_with_turnouts(title, &yard.alignments, &geometries, options)
+    render_with_built(title, &yard.alignments, &built, &geometries, false, options)
 }
 
-fn render_with_turnouts(
+fn render_with_built(
     title: &str,
     alignments: &[Alignment],
+    built: &[BuiltAlignment],
     turnout_geometries: &[TurnoutGeometry],
+    legacy_endpoints: bool,
     options: &TypstOptions,
 ) -> Result<String, GeometryError> {
-    let built: Vec<BuiltAlignment> = alignments
-        .iter()
-        .map(|a| a.build())
-        .collect::<Result<_, GeometryError>>()?;
-
-    let bounds = Bounds::from_built(&built, turnout_geometries);
+    let bounds = Bounds::from_built(built, turnout_geometries);
     let page_w = 297.0; // A4 landscape [mm]
     let page_h = 210.0;
     let content_w = page_w - 2.0 * options.margin_mm;
@@ -158,7 +163,14 @@ fn render_with_turnouts(
         w_mm: content_w,
         h_mm: content_h,
     };
-    let svg = render_svg(&built, alignments, turnout_geometries, options, &canvas);
+    let svg = render_svg(
+        built,
+        alignments,
+        turnout_geometries,
+        legacy_endpoints,
+        options,
+        &canvas,
+    );
 
     let mut out = String::new();
     writeln!(
@@ -191,6 +203,7 @@ fn render_svg(
     built: &[BuiltAlignment],
     alignments: &[Alignment],
     turnout_geometries: &[TurnoutGeometry],
+    legacy_endpoints: bool,
     options: &TypstOptions,
     canvas: &Canvas<'_>,
 ) -> String {
@@ -268,7 +281,13 @@ fn render_svg(
             .unwrap();
         }
 
-        for (point_idx, p) in alignment.points.iter().enumerate() {
+        // 新しいモデルでは points は実 IP のみ。旧形式では先頭・末尾が始点・終点なので除く。
+        let ip_points: &[AlignmentPoint] = if legacy_endpoints && alignment.points.len() >= 2 {
+            &alignment.points[1..alignment.points.len() - 1]
+        } else {
+            &alignment.points
+        };
+        for p in ip_points {
             let (u, v) = to_canvas_m(p.position(), canvas);
             writeln!(
                 s,
@@ -276,24 +295,44 @@ fn render_svg(
             )
             .unwrap();
             if options.show_coordinates {
-                let role = if point_idx == 0 {
-                    "START"
-                } else if point_idx + 1 == alignment.points.len() {
-                    "END"
-                } else {
-                    "IP"
-                };
                 writeln!(
                     s,
-                    "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"{color}\">{}{} ({}, {})</text>",
+                    "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"{color}\">IP{} ({}, {})</text>",
                     fmt_num(u + 2.0),
                     fmt_num(v + 2.0),
-                    role,
                     p.id,
                     fmt_num(p.x_m),
                     fmt_num(p.y_m)
                 )
                 .unwrap();
+            }
+        }
+
+        // 始点・終点は IP 列ではなく、構築された線形の両端から導出する
+        if let (Some(first), Some(last)) = (ba.segments.first(), ba.segments.last()) {
+            let start = segment_points(ba, first, options.arc_step_rad)[0];
+            let end = *segment_points(ba, last, options.arc_step_rad)
+                .last()
+                .unwrap();
+            for (label, p) in [("START", start), ("END", end)] {
+                let (u, v) = to_canvas_m(p, canvas);
+                writeln!(
+                    s,
+                    "<circle cx=\"{u}\" cy=\"{v}\" r=\"2\" fill=\"{color}\"/>"
+                )
+                .unwrap();
+                if options.show_coordinates {
+                    writeln!(
+                        s,
+                        "<text x=\"{}\" y=\"{}\" font-size=\"7\" font-weight=\"bold\" fill=\"{color}\">{} ({}, {})</text>",
+                        fmt_num(u + 2.0),
+                        fmt_num(v - 2.0),
+                        label,
+                        fmt_num(p.x.get::<meter>()),
+                        fmt_num(p.y.get::<meter>())
+                    )
+                    .unwrap();
+                }
             }
         }
 
@@ -349,9 +388,14 @@ fn render_svg(
         }
 
         if let Some(name) = &alignment.name {
-            let p = ba
-                .point_at(ba.start_kp_m())
-                .unwrap_or(alignment.points[0].position());
+            let p = ba.segments.first().and_then(|seg| {
+                segment_points(ba, seg, options.arc_step_rad)
+                    .first()
+                    .copied()
+            });
+            let Some(p) = p else {
+                continue;
+            };
             let (u, v) = to_canvas_m(p, canvas);
             writeln!(
                 s,

@@ -205,6 +205,9 @@ pub enum GeometryError {
         min_kp_m: f64,
         max_kp_m: f64,
     },
+    AlignmentEndpointsUnresolved {
+        alignment_id: u32,
+    },
 }
 
 impl std::fmt::Display for GeometryError {
@@ -255,6 +258,12 @@ impl std::fmt::Display for GeometryError {
                 min_kp_m,
                 max_kp_m,
             } => write!(f, "kp out of range: {kp_m} not in [{min_kp_m}, {max_kp_m}]"),
+            Self::AlignmentEndpointsUnresolved { alignment_id } => {
+                write!(
+                    f,
+                    "could not resolve endpoints for alignment {alignment_id}"
+                )
+            }
         }
     }
 }
@@ -303,18 +312,38 @@ impl CurveLayout {
 }
 
 impl Alignment {
+    /// 従来形式: `points` を `[始点, IP..., 終点]` として解釈する。
     pub fn build(&self) -> Result<BuiltAlignment, GeometryError> {
         if self.points.len() < 2 {
             return Err(GeometryError::PointsTooFew);
         }
+        let start = self.points[0].position();
+        let end = self.points.last().unwrap().position();
+        self.build_from_ips(start, &self.points[1..self.points.len() - 1], end)
+    }
 
+    /// 新形式: 始点・終点は外部（topology / 分岐器制約）から与え、
+    /// `points` は実 IP のみとして解釈する。
+    pub fn build_with_endpoints(
+        &self,
+        start: Point2,
+        end: Point2,
+    ) -> Result<BuiltAlignment, GeometryError> {
+        self.build_from_ips(start, &self.points, end)
+    }
+
+    fn build_from_ips(
+        &self,
+        start: Point2,
+        ips: &[AlignmentPoint],
+        end: Point2,
+    ) -> Result<BuiltAlignment, GeometryError> {
         let mut segments = Vec::new();
-        let mut current_point = self.points[0].position();
+        let mut current_point = start;
         let mut current_kp = self.start_kp_m;
 
-        // 端点のみ
-        if self.points.len() == 2 {
-            let end = self.points[1].position();
+        // IP がなければ始点から終点への直線のみ
+        if ips.is_empty() {
             let len = dist_m(current_point, end);
             segments.push(AlignmentSegment::Line {
                 start: current_point,
@@ -329,18 +358,22 @@ impl Alignment {
             });
         }
 
-        // 各IPの曲線を事前計算（隣接曲線の干渉チェック用）
-        let mut layouts: Vec<Option<CurveLayout>> = vec![None; self.points.len()];
-        for (offset, window) in self.points.windows(3).enumerate() {
-            layouts[offset + 1] = curve_layout(&window[0], &window[1], &window[2])?;
+        // 始点 / 実 IP... / 終点 の座標列
+        let mut coords = Vec::with_capacity(ips.len() + 2);
+        coords.push(start);
+        coords.extend(ips.iter().map(|p| p.position()));
+        coords.push(end);
+
+        // 各 IP の曲線を事前計算（隣接曲線の干渉チェック用）
+        let mut layouts: Vec<Option<CurveLayout>> = vec![None; ips.len()];
+        for (i, ip) in ips.iter().enumerate() {
+            layouts[i] = curve_layout(coords[i], ip, coords[i + 2])?;
         }
 
-        for (offset, window) in self.points.windows(3).enumerate() {
-            let i = offset + 1;
-            let cur = &window[1];
-            let p_prev = window[0].position();
-            let p_cur = cur.position();
-            let p_next = window[2].position();
+        for (i, ip) in ips.iter().enumerate() {
+            let p_prev = coords[i];
+            let p_cur = coords[i + 1];
+            let p_next = coords[i + 2];
 
             let layout = match layouts[i].as_ref() {
                 Some(layout) => layout,
@@ -363,7 +396,7 @@ impl Alignment {
 
             let prev_seg_len = dist_m(p_prev, p_cur);
             let next_seg_len = dist_m(p_cur, p_next);
-            let next_tl = if i + 1 < self.points.len() - 1 {
+            let next_tl = if i + 1 < ips.len() {
                 layouts[i + 1].as_ref().map(|l| l.tl_m).unwrap_or(0.0)
             } else {
                 0.0
@@ -371,7 +404,7 @@ impl Alignment {
 
             if layout.tl_m - prev_seg_len > 1e-6 {
                 return Err(GeometryError::CurveTooLong {
-                    ip_id: cur.id,
+                    ip_id: ip.id,
                     tl_m: layout.tl_m,
                     available_m: prev_seg_len,
                     side: "previous",
@@ -379,7 +412,7 @@ impl Alignment {
             }
             if layout.tl_m + next_tl - next_seg_len > 1e-6 {
                 return Err(GeometryError::CurveTooLong {
-                    ip_id: cur.id,
+                    ip_id: ip.id,
                     tl_m: layout.tl_m + next_tl,
                     available_m: next_seg_len,
                     side: "next",
@@ -387,10 +420,9 @@ impl Alignment {
             }
 
             let line_len = dist_m(current_point, layout.ts);
-            // 数値誤差でわずかに負になることを許容
             if line_len < -1e-6 {
                 return Err(GeometryError::CurveTooLong {
-                    ip_id: cur.id,
+                    ip_id: ip.id,
                     tl_m: layout.tl_m,
                     available_m: dist_m(current_point, p_cur),
                     side: "previous",
@@ -406,10 +438,9 @@ impl Alignment {
                 current_kp += line_len;
             }
 
-            // 入口クロソイド TS -> CS
             if layout.transition_m > 0.0 {
                 segments.push(AlignmentSegment::Transition(TransitionSegment {
-                    ip_id: cur.id,
+                    ip_id: ip.id,
                     radius_m: layout.radius_m,
                     length_m: layout.transition_m,
                     a_squared_m2: layout.a_squared_m2,
@@ -424,9 +455,8 @@ impl Alignment {
                 current_kp += layout.transition_m;
             }
 
-            // 円弧 CS -> CE
             segments.push(AlignmentSegment::Arc {
-                ip_id: cur.id,
+                ip_id: ip.id,
                 center: layout.center,
                 radius_m: layout.radius_m,
                 bc: layout.cs,
@@ -438,10 +468,9 @@ impl Alignment {
             });
             current_kp += layout.circle_length_m;
 
-            // 出口クロソイド CE -> SP
             if layout.transition_m > 0.0 {
                 segments.push(AlignmentSegment::Transition(TransitionSegment {
-                    ip_id: cur.id,
+                    ip_id: ip.id,
                     radius_m: layout.radius_m,
                     length_m: layout.transition_m,
                     a_squared_m2: layout.a_squared_m2,
@@ -459,13 +488,11 @@ impl Alignment {
             current_point = layout.sp;
         }
 
-        // 最終点まで
-        let last = self.points.last().unwrap().position();
-        let tail = dist_m(current_point, last);
+        let tail = dist_m(current_point, end);
         if tail > 1e-9 {
             segments.push(AlignmentSegment::Line {
                 start: current_point,
-                end: last,
+                end,
                 start_kp_m: current_kp,
                 end_kp_m: current_kp + tail,
             });
@@ -542,9 +569,9 @@ impl BuiltAlignment {
 /// 1つのIPに対する S-C-S 曲線レイアウトを計算する。
 /// radius_m == 0 の折れ点は None。
 fn curve_layout(
-    prev: &AlignmentPoint,
+    prev: Point2,
     cur: &AlignmentPoint,
-    next: &AlignmentPoint,
+    next: Point2,
 ) -> Result<Option<CurveLayout>, GeometryError> {
     if cur.radius_m == 0.0 {
         if cur.transition_length_m > 0.0 {
@@ -568,9 +595,9 @@ fn curve_layout(
         });
     }
 
-    let p_prev = prev.position();
+    let p_prev = prev;
     let p_cur = cur.position();
-    let p_next = next.position();
+    let p_next = next;
     let v1 = p_cur - p_prev;
     let v2 = p_next - p_cur;
     let e1 = v1.try_normalized().ok_or(GeometryError::ZeroVector {

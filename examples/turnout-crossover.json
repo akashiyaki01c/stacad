@@ -1,36 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "alignments": [
-    {
-      "id": 1,
-      "name": "下り本線（T1を通過）",
-      "start_kp_m": 0.0,
-      "points": [
-        { "id": 1, "x_m": -50.0, "y_m": -1.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 },
-        { "id": 2, "x_m": 150.0, "y_m": -1.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 }
-      ]
-    },
-    {
-      "id": 2,
-      "name": "上り本線（T2を通過）",
-      "start_kp_m": 0.0,
-      "points": [
-        { "id": 1, "x_m": -50.0, "y_m": 7.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 },
-        { "id": 2, "x_m": 150.0, "y_m": 7.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 }
-      ]
-    },
-    {
-      "id": 10,
-      "name": "8番-8番 渡り線（分岐器曲線の外側から）",
-      "start_kp_m": 0.0,
-      "points": [
-        { "id": 1, "x_m": 0.0, "y_m": 0.0, "radius_m": 0.0, "transition_length_m": 0.0 },
-        { "id": 2, "x_m": 40.0, "y_m": 5.04, "radius_m": 80.0, "transition_length_m": 0.0 },
-        { "id": 3, "x_m": 60.0, "y_m": 11.04, "radius_m": 60.0, "transition_length_m": 0.0 },
-        { "id": 4, "x_m": 100.0, "y_m": 6.0, "radius_m": 0.0, "transition_length_m": 0.0 }
-      ]
-    }
-  ],
+  "alignments": [],
   "yard": {
     "id": 2,
     "name": "8番分岐器 渡り線サンプル",
@@ -39,77 +9,253 @@
         "id": 1,
         "name": "下り本線（T1を通過）",
         "start_kp_m": 0.0,
-        "points": [
-          { "id": 1, "x_m": -50.0, "y_m": -1.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 },
-          { "id": 2, "x_m": 150.0, "y_m": -1.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 }
-        ]
+        "points": []
       },
       {
         "id": 2,
         "name": "上り本線（T2を通過）",
         "start_kp_m": 0.0,
-        "points": [
-          { "id": 1, "x_m": -50.0, "y_m": 7.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 },
-          { "id": 2, "x_m": 150.0, "y_m": 7.06283203125, "radius_m": 0.0, "transition_length_m": 0.0 }
-        ]
+        "points": []
       },
       {
         "id": 10,
-        "name": "8番-8番 渡り線（分岐器曲線の外側から）",
+        "name": "8番-8番 渡り線（IPのみ）",
         "start_kp_m": 0.0,
         "points": [
-          { "id": 1, "x_m": 0.0, "y_m": 0.0, "radius_m": 0.0, "transition_length_m": 0.0 },
-          { "id": 2, "x_m": 40.0, "y_m": 5.04, "radius_m": 80.0, "transition_length_m": 0.0 },
-          { "id": 3, "x_m": 60.0, "y_m": 11.04, "radius_m": 60.0, "transition_length_m": 0.0 },
-          { "id": 4, "x_m": 100.0, "y_m": 6.0, "radius_m": 0.0, "transition_length_m": 0.0 }
+          {
+            "id": 1,
+            "x_m": 23.859145490344197,
+            "y_m": 3.0,
+            "radius_m": 80.0,
+            "transition_length_m": 0.0
+          },
+          {
+            "id": 2,
+            "x_m": 76.14085450965581,
+            "y_m": 3.0,
+            "radius_m": 80.0,
+            "transition_length_m": 0.0
+          }
         ]
       }
     ],
     "topology": {
       "nodes": [
-        { "id": 1, "kind": "endpoint", "position": { "x_m": -50.0, "y_m": -1.06283203125 }, "name": "下り本線西端" },
-        { "id": 2, "kind": "junction", "position": { "x_m": -16.972066500459075, "y_m": -1.06283203125 }, "name": "T1共通端" },
-        { "id": 3, "kind": "junction", "position": { "x_m": 0.0, "y_m": -1.06283203125 }, "name": "T1定位端" },
-        { "id": 4, "kind": "endpoint", "position": { "x_m": 150.0, "y_m": -1.06283203125 }, "name": "下り本線東端" },
-        { "id": 5, "kind": "junction", "position": { "x_m": 0.0, "y_m": 0.0 }, "name": "T1反位端（渡り線起点）" },
-        { "id": 6, "kind": "junction", "position": { "x_m": 100.0, "y_m": 6.0 }, "name": "T2反位端（渡り線終点）" },
-        { "id": 7, "kind": "junction", "position": { "x_m": 100.0, "y_m": 7.06283203125 }, "name": "T2定位端" },
-        { "id": 8, "kind": "endpoint", "position": { "x_m": 150.0, "y_m": 7.06283203125 }, "name": "上り本線東端" },
-        { "id": 9, "kind": "junction", "position": { "x_m": 116.97206650045908, "y_m": 7.06283203125 }, "name": "T2共通端" },
-        { "id": 10, "kind": "endpoint", "position": { "x_m": -50.0, "y_m": 7.06283203125 }, "name": "上り本線西端" }
+        {
+          "id": 1,
+          "kind": "endpoint",
+          "position": {
+            "x_m": -50.0,
+            "y_m": -1.06283203125
+          },
+          "name": "下り本線西端"
+        },
+        {
+          "id": 2,
+          "kind": "junction",
+          "position": {
+            "x_m": -16.972066500459075,
+            "y_m": -1.06283203125
+          },
+          "name": "T1共通端"
+        },
+        {
+          "id": 3,
+          "kind": "junction",
+          "position": {
+            "x_m": 0.0,
+            "y_m": -1.06283203125
+          },
+          "name": "T1定位端"
+        },
+        {
+          "id": 4,
+          "kind": "endpoint",
+          "position": {
+            "x_m": 150.0,
+            "y_m": -1.06283203125
+          },
+          "name": "下り本線東端"
+        },
+        {
+          "id": 5,
+          "kind": "junction",
+          "position": {
+            "x_m": 0.0,
+            "y_m": 0.0
+          },
+          "name": "T1反位端（渡り線起点）"
+        },
+        {
+          "id": 6,
+          "kind": "junction",
+          "position": {
+            "x_m": 100.0,
+            "y_m": 6.0
+          },
+          "name": "T2反位端（渡り線終点）"
+        },
+        {
+          "id": 7,
+          "kind": "junction",
+          "position": {
+            "x_m": 100.0,
+            "y_m": 7.06283203125
+          },
+          "name": "T2定位端"
+        },
+        {
+          "id": 8,
+          "kind": "endpoint",
+          "position": {
+            "x_m": 150.0,
+            "y_m": 7.06283203125
+          },
+          "name": "上り本線東端"
+        },
+        {
+          "id": 9,
+          "kind": "junction",
+          "position": {
+            "x_m": 116.97206650045908,
+            "y_m": 7.06283203125
+          },
+          "name": "T2共通端"
+        },
+        {
+          "id": 10,
+          "kind": "endpoint",
+          "position": {
+            "x_m": -50.0,
+            "y_m": 7.06283203125
+          },
+          "name": "上り本線西端"
+        }
       ],
       "edges": [
-        { "id": 1, "from_node": 1, "to_node": 2, "alignment_id": 1, "start_kp_m": 0.0, "end_kp_m": 33.027933499540925, "name": "T1手前" },
-        { "id": 2, "from_node": 3, "to_node": 4, "alignment_id": 1, "start_kp_m": 50.0, "end_kp_m": 200.0, "name": "T1定位側" },
-        { "id": 3, "from_node": 5, "to_node": 6, "alignment_id": 10, "start_kp_m": 0.0, "end_kp_m": 101.0, "name": "8番-8番渡り線" },
-        { "id": 4, "from_node": 10, "to_node": 7, "alignment_id": 2, "start_kp_m": 0.0, "end_kp_m": 150.0, "name": "T2定位側" },
-        { "id": 5, "from_node": 9, "to_node": 8, "alignment_id": 2, "start_kp_m": 166.97206650045908, "end_kp_m": 200.0, "name": "T2手前" }
+        {
+          "id": 1,
+          "from_node": 1,
+          "to_node": 2,
+          "alignment_id": 1,
+          "start_kp_m": 0.0,
+          "end_kp_m": 33.02793349954092,
+          "name": "T1手前"
+        },
+        {
+          "id": 2,
+          "from_node": 3,
+          "to_node": 4,
+          "alignment_id": 1,
+          "start_kp_m": 50.0,
+          "end_kp_m": 200.0,
+          "name": "T1定位側"
+        },
+        {
+          "id": 3,
+          "from_node": 5,
+          "to_node": 6,
+          "alignment_id": 10,
+          "start_kp_m": 0.0,
+          "end_kp_m": 100.34960103480356,
+          "name": "8番-8番渡り線"
+        },
+        {
+          "id": 4,
+          "from_node": 10,
+          "to_node": 7,
+          "alignment_id": 2,
+          "start_kp_m": 0.0,
+          "end_kp_m": 150.0,
+          "name": "T2定位側"
+        },
+        {
+          "id": 5,
+          "from_node": 9,
+          "to_node": 8,
+          "alignment_id": 2,
+          "start_kp_m": 166.97206650045908,
+          "end_kp_m": 200.0,
+          "name": "T2手前"
+        }
       ],
       "ports": [
-        { "id": 1, "owner_kind": "turnout", "owner_id": 1, "name": "common", "node_id": 2 },
-        { "id": 2, "owner_kind": "turnout", "owner_id": 1, "name": "normal", "node_id": 3 },
-        { "id": 3, "owner_kind": "turnout", "owner_id": 1, "name": "reverse", "node_id": 5 },
-        { "id": 4, "owner_kind": "turnout", "owner_id": 2, "name": "common", "node_id": 9 },
-        { "id": 5, "owner_kind": "turnout", "owner_id": 2, "name": "normal", "node_id": 7 },
-        { "id": 6, "owner_kind": "turnout", "owner_id": 2, "name": "reverse", "node_id": 6 }
+        {
+          "id": 1,
+          "owner_kind": "turnout",
+          "owner_id": 1,
+          "name": "common",
+          "node_id": 2
+        },
+        {
+          "id": 2,
+          "owner_kind": "turnout",
+          "owner_id": 1,
+          "name": "normal",
+          "node_id": 3
+        },
+        {
+          "id": 3,
+          "owner_kind": "turnout",
+          "owner_id": 1,
+          "name": "reverse",
+          "node_id": 5
+        },
+        {
+          "id": 4,
+          "owner_kind": "turnout",
+          "owner_id": 2,
+          "name": "common",
+          "node_id": 9
+        },
+        {
+          "id": 5,
+          "owner_kind": "turnout",
+          "owner_id": 2,
+          "name": "normal",
+          "node_id": 7
+        },
+        {
+          "id": 6,
+          "owner_kind": "turnout",
+          "owner_id": 2,
+          "name": "reverse",
+          "node_id": 6
+        }
       ]
     },
     "turnouts": [
       {
         "id": 1,
-        "position": { "x_m": -16.972066500459075, "y_m": -1.06283203125 },
+        "position": {
+          "x_m": -16.972066500459075,
+          "y_m": -1.06283203125
+        },
         "angle": 0.0,
         "number": 8.0,
         "branch_ratio": 1.0,
-        "ports": { "common": 2, "normal": 3, "reverse": 5 }
+        "ports": {
+          "common": 2,
+          "normal": 3,
+          "reverse": 5
+        },
+        "branch_side": 1.0
       },
       {
         "id": 2,
-        "position": { "x_m": 116.97206650045908, "y_m": 7.06283203125 },
+        "position": {
+          "x_m": 116.97206650045908,
+          "y_m": 7.06283203125
+        },
         "angle": 3.141592653589793,
         "number": 8.0,
         "branch_ratio": 1.0,
-        "ports": { "common": 9, "normal": 7, "reverse": 6 }
+        "ports": {
+          "common": 9,
+          "normal": 7,
+          "reverse": 6
+        },
+        "branch_side": 1.0
       }
     ],
     "track_circuits": [],

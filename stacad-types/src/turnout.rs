@@ -74,6 +74,10 @@ pub struct Turnout {
     /// トポロジー上の接続ポート（任意。未指定なら旧モデルとみなす）
     #[serde(default)]
     pub ports: Option<TurnoutPorts>,
+    /// 分岐方向: +1 = 直進方向から左, -1 = 右。
+    /// 未指定なら topology の common/reverse から推定する。
+    #[serde(default)]
+    pub branch_side: Option<f64>,
 }
 
 impl Turnout {
@@ -164,9 +168,12 @@ impl Turnout {
     }
 
     /// topology を考慮して分岐器幾何を計算する。
-    /// 分岐方向が推定できない場合は左分岐とする。
+    /// `branch_side` が指定されていればそれを優先し、未指定なら topology から推定する。
     pub fn geometry_with_topology(&self, topology: &Topology, gauge_m: f64) -> TurnoutGeometry {
-        let side = self.branch_side_from_ports(topology).unwrap_or(1.0);
+        let side = self
+            .branch_side
+            .or_else(|| self.branch_side_from_ports(topology))
+            .unwrap_or(1.0);
         self.geometry(gauge_m, side)
     }
 }

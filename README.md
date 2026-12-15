@@ -39,9 +39,11 @@ brew install typst
 
 ## IP列と分岐器の役割
 
-- `Alignment.points[0]` は始点、`Alignment.points[n-1]` は終点であり、交会点（IP）ではない。PDF では `START` / `END` と表示する。
+- `Alignment.points` は実 IP のみを持ち、始点・終点は含まない。
+- 駅構内では `StationYard::built_alignments()` が topology の両端 Edge / Node と分岐器幾何から始点・終点を導出する。PDF ではこれらを `START` / `END`、IP を `IPn` と表示する。
+- 単独の `Alignment::build()` は互換のため従来どおり先頭・末尾を端点として扱うが、yard の描画・検証では使わない。
 - 分岐器の `common` / `normal` / `reverse` は `Turnout::geometry()` が計算する。分岐器端点を IP 列に入れない。
-- `examples/turnout-crossover.json` の渡り線は T1 の反位端を始点とし、最初の実 IP を分岐曲線の外側（`x = 40`）に置いている。
+- `examples/turnout-crossover.json` の渡り線は T1 の反位端 `(0, 0)` を始点、T2 の反位端 `(100, 6)` を終点とし、IP は両端の接線方向（交叉角 θ）上に対称に置いている。
 - 分岐器は線形より後に描画されるため、オレンジ色の分岐曲線が本線に隠れない。
 
 ## テスト

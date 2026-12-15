@@ -37,6 +37,7 @@ fn turnout_8(position: Point2, angle: f64) -> Turnout {
         number: 8.0,
         branch_ratio: 1.0,
         ports: None,
+        branch_side: None,
     }
 }
 
@@ -81,6 +82,7 @@ fn turnout_geometry_uses_topology_to_infer_branch_side() {
             normal: 2,
             reverse: 3,
         }),
+        branch_side: None,
     };
     let topology = Topology {
         nodes: vec![

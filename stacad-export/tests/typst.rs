@@ -43,9 +43,9 @@ fn render_typst_contains_key_elements() {
     let typ = render_alignments_typst("テスト", &[sample()], &TypstOptions::default()).unwrap();
     assert!(typ.contains("#image(bytes("));
     assert!(typ.contains("<polyline"));
-    assert!(typ.contains("START1 ("));
+    assert!(typ.contains("START (0, 0)"));
     assert!(typ.contains("IP2 (100, 50)"));
-    assert!(typ.contains("END3 ("));
+    assert!(typ.contains("END (200, 50)"));
     assert!(!typ.contains("IP1 ("));
     assert!(!typ.contains("IP3 ("));
     assert!(typ.contains("BC2"));
@@ -129,6 +129,7 @@ fn render_station_yard_draws_turnout_geometry() {
                 normal: 2,
                 reverse: 3,
             }),
+            branch_side: None,
         }],
         track_circuits: vec![],
         signals: vec![],

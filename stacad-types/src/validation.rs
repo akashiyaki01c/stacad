@@ -37,13 +37,9 @@ impl ValidationIssue {
 pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
     let mut issues = Vec::new();
 
-    if alignment.points.len() < 2 {
-        issues.push(ValidationIssue::error(
-            "E_ALIGNMENT_POINTS_TOO_FEW",
-            "alignment requires at least 2 points",
-            Some(alignment.id),
-            None,
-        ));
+    // points は実 IP のみ。空でも始点・終点が外部から与えられれば有効。
+    if alignment.points.is_empty() {
+        return issues;
     }
 
     let mut seen_point_ids = HashSet::new();
@@ -128,7 +124,11 @@ pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
         }
     }
 
-    // 幾何計算可能性チェック（曲線長過大など）
+    // 幾何計算可能性チェック（曲線長過大など）。
+    // IP が 1 つ以下なら端点外部指定が必要なため、ここでは build() しない。
+    if alignment.points.len() < 2 {
+        return issues;
+    }
     match alignment.build() {
         Ok(_) => {}
         Err(e) => issues.push(ValidationIssue::error(
@@ -162,6 +162,16 @@ pub fn validate_alignments(alignments: &[Alignment]) -> Vec<ValidationIssue> {
 /// 設備・トポロジーを含む駅構内モデル全体の検証
 pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<ValidationIssue> {
     let mut issues = validate_alignments(&yard.alignments);
+
+    // 始点・終点を topology / 分岐器から導出した上で幾何を検証する
+    if let Err(e) = yard.built_alignments() {
+        issues.push(ValidationIssue::error(
+            "E_ALIGNMENT_GEOMETRY_INVALID",
+            e.to_string(),
+            None,
+            None,
+        ));
+    }
 
     for t in yard.topology.validate() {
         let code = match t.code {

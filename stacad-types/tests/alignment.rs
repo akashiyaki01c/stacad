@@ -376,8 +376,8 @@ fn load_station_yard_sample() {
     let issues = stacad_types::validation::validate_alignments(&yard.alignments);
     assert!(issues.is_empty(), "{issues:?}");
 
-    let built = yard.alignments[0].build().unwrap();
-    let p = built.point_at(0.0).unwrap();
+    let built = yard.built_alignments().unwrap();
+    let p = built[0].point_at(built[0].start_kp_m()).unwrap();
     assert_eq!(meters(p.x.get::<uom::si::length::meter>()), 0.0);
     assert_eq!(meters(p.y.get::<uom::si::length::meter>()), 0.0);
 }

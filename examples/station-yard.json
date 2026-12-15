@@ -11,24 +11,10 @@
         "points": [
           {
             "id": 1,
-            "x_m": 0.0,
-            "y_m": 0.0,
-            "radius_m": 0.0,
-            "transition_length_m": 0.0
-          },
-          {
-            "id": 2,
             "x_m": 100.0,
             "y_m": 50.0,
             "radius_m": 50.0,
             "transition_length_m": 10.0
-          },
-          {
-            "id": 3,
-            "x_m": 200.0,
-            "y_m": 50.0,
-            "radius_m": 0.0,
-            "transition_length_m": 0.0
           }
         ]
       },
@@ -36,22 +22,7 @@
         "id": 2,
         "name": "1番線",
         "start_kp_m": 0.0,
-        "points": [
-          {
-            "id": 1,
-            "x_m": 0.0,
-            "y_m": -10.0,
-            "radius_m": 0.0,
-            "transition_length_m": 0.0
-          },
-          {
-            "id": 2,
-            "x_m": 200.0,
-            "y_m": -10.0,
-            "radius_m": 0.0,
-            "transition_length_m": 0.0
-          }
-        ]
+        "points": []
       }
     ],
     "topology": {
@@ -63,25 +34,25 @@
             "x_m": 0.0,
             "y_m": 0.0
           },
-          "name": "上り本線起点"
+          "name": "分岐器共通端"
         },
         {
           "id": 2,
           "kind": "junction",
           "position": {
-            "x_m": 100.0,
-            "y_m": 50.0
+            "x_m": 21.260025036484386,
+            "y_m": 0.0
           },
-          "name": "分岐器定位側"
+          "name": "分岐器定位端"
         },
         {
           "id": 3,
           "kind": "junction",
           "position": {
-            "x_m": 100.0,
-            "y_m": -10.0
+            "x_m": 21.260025036484386,
+            "y_m": -1.0643325
           },
-          "name": "分岐器反位側"
+          "name": "分岐器反位端"
         },
         {
           "id": 4,
@@ -109,14 +80,14 @@
           "to_node": 2,
           "alignment_id": 1,
           "start_kp_m": 0.0,
-          "end_kp_m": 100.0
+          "end_kp_m": 21.260025036484386
         },
         {
           "id": 2,
           "from_node": 2,
           "to_node": 4,
           "alignment_id": 1,
-          "start_kp_m": 100.0,
+          "start_kp_m": 21.260025036484386,
           "end_kp_m": 200.0
         },
         {
@@ -163,8 +134,8 @@
       {
         "id": 1,
         "position": {
-          "x_m": 100.0,
-          "y_m": 20.0
+          "x_m": 0.0,
+          "y_m": 0.0
         },
         "angle": 0.0,
         "number": 10.0,
@@ -173,7 +144,8 @@
           "common": 1,
           "normal": 2,
           "reverse": 3
-        }
+        },
+        "branch_side": -1.0
       }
     ],
     "track_circuits": [
