@@ -17,8 +17,14 @@ impl Point2 {
         }
     }
 
-    pub fn length(&self, other: Point2) -> f64 {
-        ((self.x - other.x) * (self.x - other.x) + (self.y - other.y) * (self.y - other.y)).sqrt().value
+    /// 2点間距離
+    pub fn length(&self, other: Point2) -> Length {
+        (*self - other).norm()
+    }
+
+    /// 2点間距離 (m, f64)
+    pub fn length_m(&self, other: Point2) -> f64 {
+        self.length(other).get::<uom::si::length::meter>()
     }
 }
 

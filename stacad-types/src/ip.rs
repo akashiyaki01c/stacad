@@ -23,14 +23,14 @@ pub struct IpView3<'a> {
 }
 
 impl IpView3<'_> {
-    /// 1つ前の交会点から対象の交会点までの距離
+    /// 1つ前の交会点から対象の交会点までの距離 [m]
     pub fn previous_length(&self) -> f64 {
-        self.previous.position.length(self.current.position)
+        self.previous.position.length_m(self.current.position)
     }
 
-    /// 対象の交会点から1つ後の交会点までの距離
+    /// 対象の交会点から1つ後の交会点までの距離 [m]
     pub fn next_length(&self) -> f64 {
-        self.next.position.length(self.current.position)
+        self.next.position.length_m(self.current.position)
     }
 
     /// 1つ前の交会点から対象の交会点までの直線がつくる角度

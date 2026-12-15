@@ -24,8 +24,26 @@ impl Vector2 {
 
     /// 基底ベクトル
     pub fn normalized(&self) -> UnitVector2 {
+        self.try_normalized()
+            .expect("zero vector cannot be normalized")
+    }
+
+    /// 基底ベクトル。ゼロベクトルの場合は None。
+    pub fn try_normalized(&self) -> Option<UnitVector2> {
         let norm = self.norm();
-        UnitVector2::new(self.x / norm, self.y / norm)
+        let norm_m = norm.get::<uom::si::length::meter>();
+        if norm_m.abs() <= f64::EPSILON {
+            return None;
+        }
+        Some(UnitVector2::new(
+            (self.x / norm).get::<uom::si::ratio::ratio>(),
+            (self.y / norm).get::<uom::si::ratio::ratio>(),
+        ))
+    }
+
+    /// ゼロベクトルか
+    pub fn is_zero(&self) -> bool {
+        self.norm().get::<uom::si::length::meter>().abs() <= 1e-9
     }
 
     /// 内積
