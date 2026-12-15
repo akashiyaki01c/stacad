@@ -128,6 +128,71 @@ fn detects_turnout_duplicate_port_nodes() {
 }
 
 #[test]
+fn detects_invalid_turnout_number() {
+    let mut yard = minimal_yard();
+    yard.turnouts.push(Turnout {
+        id: 1,
+        position: p(50.0, 0.0),
+        angle: 0.0,
+        number: 0.0,
+        branch_ratio: 1.0,
+        ports: None,
+    });
+    let issues = validate_station_yard(&yard);
+    assert!(issues.iter().any(|i| i.code == "E_TURNOUT_NUMBER_INVALID"));
+}
+
+#[test]
+fn detects_invalid_turnout_branch_ratio() {
+    let mut yard = minimal_yard();
+    yard.turnouts.push(Turnout {
+        id: 1,
+        position: p(50.0, 0.0),
+        angle: 0.0,
+        number: 8.0,
+        branch_ratio: 1.5,
+        ports: None,
+    });
+    let issues = validate_station_yard(&yard);
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.code == "E_TURNOUT_BRANCH_RATIO_INVALID")
+    );
+}
+
+#[test]
+fn detects_turnout_port_topology_mismatch() {
+    let mut yard = minimal_yard();
+    use stacad_types::topology::{Port, PortOwnerKind};
+    yard.topology.ports.push(Port {
+        id: 1,
+        owner_kind: PortOwnerKind::Turnout,
+        owner_id: 1,
+        name: "common".into(),
+        node_id: 2, // turnout ports.common = 1 と不一致
+    });
+    yard.turnouts.push(Turnout {
+        id: 1,
+        position: p(50.0, 0.0),
+        angle: 0.0,
+        number: 8.0,
+        branch_ratio: 1.0,
+        ports: Some(stacad_types::turnout::TurnoutPorts {
+            common: 1,
+            normal: 2,
+            reverse: 1,
+        }),
+    });
+    let issues = validate_station_yard(&yard);
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.code == "E_TURNOUT_PORT_TOPOLOGY_MISMATCH")
+    );
+}
+
+#[test]
 fn sample_yard_json_validates() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/station-yard.json");
     let json = std::fs::read_to_string(path).unwrap();
@@ -167,4 +232,193 @@ fn detects_empty_route_path() {
     });
     let issues = validate_station_yard(&yard);
     assert!(issues.iter().any(|i| i.code == "E_ROUTE_PATH_EMPTY"));
+}
+
+/// 8番分岐器から分岐して8番分岐器で合流する渡り線のテストケース。
+///
+/// 分岐器番数 N とクロッシング角 θ の関係（図書 03-senro-chushin.typ より）:
+///   N = 1 / (2 sin(θ/2))  =>  θ = 2 asin(1/(2N))
+#[test]
+fn eight_turnout_crossover() {
+    use stacad_types::alignment::{Alignment, AlignmentPoint};
+    use stacad_types::topology::{Port, PortOwnerKind};
+    use stacad_types::turnout::TurnoutPorts;
+
+    let theta = 2.0 * (1.0 / 16.0_f64).asin();
+    assert!((theta - 0.12508).abs() < 1e-4, "8番の交叉角: {theta}");
+
+    let tan_theta = theta.tan();
+    let d = 6.0; // 線路間隔 [m]
+
+    // 渡り線の線形: T1 分岐端 (0,0) から T2 分岐端 (100,6) まで。
+    // 両端の接線方向は +theta / -theta で、中間に 2 つの円弧（S字）を配置する。
+    let crossover = Alignment {
+        id: 10,
+        name: Some("8番-8番 渡り線".into()),
+        start_kp_m: 0.0,
+        points: vec![
+            AlignmentPoint {
+                id: 1,
+                x_m: 0.0,
+                y_m: 0.0,
+                radius_m: 0.0,
+                transition_length_m: 0.0,
+            },
+            AlignmentPoint {
+                id: 2,
+                x_m: 40.0,
+                y_m: 40.0 * tan_theta,
+                radius_m: 80.0,
+                transition_length_m: 0.0,
+            },
+            AlignmentPoint {
+                id: 3,
+                x_m: 60.0,
+                y_m: d + 40.0 * tan_theta,
+                radius_m: 60.0,
+                transition_length_m: 0.0,
+            },
+            AlignmentPoint {
+                id: 4,
+                x_m: 100.0,
+                y_m: d,
+                radius_m: 0.0,
+                transition_length_m: 0.0,
+            },
+        ],
+    };
+    let built = crossover.build().unwrap();
+    assert_eq!(built.segments.len(), 5);
+
+    let mut yard = minimal_yard();
+    // 渡り線のノード・エッジを追加
+    yard.topology.nodes.extend([
+        Node {
+            id: 3,
+            kind: NodeKind::Junction,
+            position: Some(p(0.0, 0.0)),
+            name: Some("T1分岐端".into()),
+        },
+        Node {
+            id: 4,
+            kind: NodeKind::Junction,
+            position: Some(p(100.0, d)),
+            name: Some("T2分岐端".into()),
+        },
+        Node {
+            id: 5,
+            kind: NodeKind::Endpoint,
+            position: Some(p(140.0, d)),
+            name: Some("T2共通端".into()),
+        },
+        Node {
+            id: 6,
+            kind: NodeKind::Endpoint,
+            position: Some(p(60.0, d)),
+            name: Some("T2定位端".into()),
+        },
+    ]);
+    yard.topology.edges.extend([
+        Edge {
+            id: 2,
+            name: None,
+            from_node: 1,
+            to_node: 3,
+            alignment_id: None,
+            start_kp_m: 0.0,
+            end_kp_m: 0.0,
+            length_m: Some(20.0),
+        },
+        Edge {
+            id: 3,
+            name: Some("8番-8番渡り線".into()),
+            from_node: 3,
+            to_node: 4,
+            alignment_id: Some(10),
+            start_kp_m: 0.0,
+            end_kp_m: 0.0,
+            length_m: Some(101.0),
+        },
+        Edge {
+            id: 4,
+            name: None,
+            from_node: 4,
+            to_node: 5,
+            alignment_id: None,
+            start_kp_m: 0.0,
+            end_kp_m: 0.0,
+            length_m: Some(20.0),
+        },
+    ]);
+
+    // 8番分岐器を 2 台定義する
+    yard.turnouts.push(Turnout {
+        id: 1,
+        position: p(0.0, 0.0),
+        angle: 0.0,
+        number: 8.0,
+        branch_ratio: 1.0,
+        ports: Some(TurnoutPorts {
+            common: 1,
+            normal: 2,
+            reverse: 3,
+        }),
+    });
+    yard.turnouts.push(Turnout {
+        id: 2,
+        position: p(100.0, d),
+        angle: std::f64::consts::PI,
+        number: 8.0,
+        branch_ratio: 1.0,
+        ports: Some(TurnoutPorts {
+            common: 5,
+            normal: 6,
+            reverse: 4,
+        }),
+    });
+
+    // topology ports をintegrated（片方だけでもチェックが効くよう、T1 のみ登録）
+    yard.topology.ports = vec![
+        Port {
+            id: 1,
+            owner_kind: PortOwnerKind::Turnout,
+            owner_id: 1,
+            name: "common".into(),
+            node_id: 1,
+        },
+        Port {
+            id: 2,
+            owner_kind: PortOwnerKind::Turnout,
+            owner_id: 1,
+            name: "normal".into(),
+            node_id: 2,
+        },
+        Port {
+            id: 3,
+            owner_kind: PortOwnerKind::Turnout,
+            owner_id: 1,
+            name: "reverse".into(),
+            node_id: 3,
+        },
+    ];
+
+    yard.alignments.push(crossover);
+
+    let issues = validate_station_yard(&yard);
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+#[test]
+fn crossover_example_json_validates() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../examples/turnout-crossover.json"
+    );
+    let json = std::fs::read_to_string(path).unwrap();
+    let project: stacad_types::project::AlignmentProject = serde_json::from_str(&json).unwrap();
+    let yard = project.yard.unwrap();
+    assert_eq!(yard.turnouts.len(), 2);
+    assert!(yard.turnouts.iter().all(|t| t.number == 8.0));
+    let issues = validate_station_yard(&yard);
+    assert!(issues.is_empty(), "{issues:?}");
 }

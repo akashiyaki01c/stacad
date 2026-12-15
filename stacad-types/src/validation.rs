@@ -194,6 +194,25 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                 None,
             ));
         }
+        if !to.number.is_finite() || to.number <= 0.0 {
+            issues.push(ValidationIssue::error(
+                "E_TURNOUT_NUMBER_INVALID",
+                format!("turnout {} has invalid number {}", to.id, to.number),
+                None,
+                None,
+            ));
+        }
+        if !to.branch_ratio.is_finite() || to.branch_ratio <= 0.0 || to.branch_ratio > 1.0 {
+            issues.push(ValidationIssue::error(
+                "E_TURNOUT_BRANCH_RATIO_INVALID",
+                format!(
+                    "turnout {} has invalid branch_ratio {} (expected 0 < x <= 1)",
+                    to.id, to.branch_ratio
+                ),
+                None,
+                None,
+            ));
+        }
         if let Some(ports) = &to.ports {
             let ids = [ports.common, ports.normal, ports.reverse];
             if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
@@ -212,6 +231,45 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                         None,
                         None,
                     ));
+                }
+            }
+
+            // トポロジー上の Port との整合チェック
+            let topology_ports: Vec<_> = yard
+                .topology
+                .ports
+                .iter()
+                .filter(|p| {
+                    p.owner_kind == crate::topology::PortOwnerKind::Turnout && p.owner_id == to.id
+                })
+                .collect();
+            if !topology_ports.is_empty() {
+                for (name, node_id) in [
+                    ("common", ports.common),
+                    ("normal", ports.normal),
+                    ("reverse", ports.reverse),
+                ] {
+                    match topology_ports.iter().find(|p| p.name == name) {
+                        None => issues.push(ValidationIssue::error(
+                            "E_TURNOUT_PORT_TOPOLOGY_MISSING",
+                            format!(
+                                "turnout {} has no topology port named '{}'",
+                                to.id, name
+                            ),
+                            None,
+                            None,
+                        )),
+                        Some(p) if p.node_id != node_id => issues.push(ValidationIssue::error(
+                            "E_TURNOUT_PORT_TOPOLOGY_MISMATCH",
+                            format!(
+                                "turnout {} port '{}' references node {} but topology port references node {}",
+                                to.id, name, node_id, p.node_id
+                            ),
+                            None,
+                            None,
+                        )),
+                        _ => {}
+                    }
                 }
             }
         }

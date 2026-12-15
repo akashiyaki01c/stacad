@@ -16,6 +16,12 @@ Typst ソースのみを出力する（PDF変換なし、デバッグ用）:
 cargo run -- pdf examples/station-yard.json out/line.typ --typ-only
 ```
 
+8番分岐器から8番分岐器へ合流する渡り線の例:
+
+```bash
+cargo run -- pdf examples/turnout-crossover.json out/crossover.pdf
+```
+
 PDF 化には `typst` CLI が必要。
 
 ```bash
