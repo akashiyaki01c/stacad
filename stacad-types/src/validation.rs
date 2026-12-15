@@ -133,3 +133,130 @@ pub fn validate_alignments(alignments: &[Alignment]) -> Vec<ValidationIssue> {
     }
     issues
 }
+
+/// 設備・トポロジーを含む駅構内モデル全体の検証
+pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<ValidationIssue> {
+    let mut issues = validate_alignments(&yard.alignments);
+
+    for t in yard.topology.validate() {
+        let code = match t.code {
+            crate::topology::TopologyIssueCode::DuplicateNodeId => "E_TOPO_DUPLICATE_NODE",
+            crate::topology::TopologyIssueCode::DuplicateEdgeId => "E_TOPO_DUPLICATE_EDGE",
+            crate::topology::TopologyIssueCode::DuplicatePortId => "E_TOPO_DUPLICATE_PORT",
+            crate::topology::TopologyIssueCode::MissingFromNode => "E_TOPO_MISSING_FROM_NODE",
+            crate::topology::TopologyIssueCode::MissingToNode => "E_TOPO_MISSING_TO_NODE",
+            crate::topology::TopologyIssueCode::MissingPortNode => "E_TOPO_MISSING_PORT_NODE",
+            crate::topology::TopologyIssueCode::SameEndNode => "E_TOPO_SAME_END_NODE",
+            crate::topology::TopologyIssueCode::NegativeLength => "E_TOPO_INVALID_LENGTH",
+            crate::topology::TopologyIssueCode::DisconnectedRoute => "E_TOPO_DISCONNECTED_ROUTE",
+        };
+        issues.push(ValidationIssue {
+            code,
+            severity: Severity::Error,
+            message: t.message,
+            alignment_id: None,
+            point_id: None,
+        });
+    }
+
+    let mut seen_turnout = HashSet::new();
+    for to in &yard.turnouts {
+        if !seen_turnout.insert(to.id) {
+            issues.push(ValidationIssue::error(
+                "E_TURNOUT_ID_DUPLICATE",
+                format!("duplicate turnout id {}", to.id),
+                None,
+                None,
+            ));
+        }
+        if let Some(ports) = &to.ports {
+            let ids = [ports.common, ports.normal, ports.reverse];
+            if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+                issues.push(ValidationIssue::error(
+                    "E_TURNOUT_PORT_DUP_NODE",
+                    format!("turnout {} ports share a node", to.id),
+                    None,
+                    None,
+                ));
+            }
+            for node_id in ids {
+                if yard.topology.node(node_id).is_none() {
+                    issues.push(ValidationIssue::error(
+                        "E_TURNOUT_PORT_NODE_NOT_FOUND",
+                        format!("turnout {} references unknown node {}", to.id, node_id),
+                        None,
+                        None,
+                    ));
+                }
+            }
+        }
+    }
+
+    for tc in &yard.track_circuits {
+        for r in &tc.ranges {
+            match yard.topology.edge(r.edge_id) {
+                None => issues.push(ValidationIssue::error(
+                    "E_TRACKCIRCUIT_EDGE_NOT_FOUND",
+                    format!(
+                        "track circuit {} references unknown edge {}",
+                        tc.id, r.edge_id
+                    ),
+                    None,
+                    None,
+                )),
+                Some(e) => {
+                    if r.from_m < -1e-6
+                        || r.to_m > e.length_m() + 1e-6
+                        || (r.to_m - r.from_m).abs() < 1e-9
+                    {
+                        issues.push(ValidationIssue::error(
+                            "E_TRACKCIRCUIT_RANGE_INVALID",
+                            format!(
+                                "track circuit {} range {}-{} is invalid for edge {} (0-{})",
+                                tc.id,
+                                r.from_m,
+                                r.to_m,
+                                r.edge_id,
+                                e.length_m()
+                            ),
+                            None,
+                            None,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    for sig in &yard.signals {
+        match yard.topology.edge(sig.location.edge_id) {
+            None => issues.push(ValidationIssue::error(
+                "E_SIGNAL_EDGE_NOT_FOUND",
+                format!(
+                    "signal {} references unknown edge {}",
+                    sig.id, sig.location.edge_id
+                ),
+                None,
+                None,
+            )),
+            Some(e) => {
+                if sig.location.offset_m < -1e-6 || sig.location.offset_m > e.length_m() + 1e-6 {
+                    issues.push(ValidationIssue::error(
+                        "E_SIGNAL_LOCATION_OUT_OF_RANGE",
+                        format!(
+                            "signal {} offset {} is outside edge {} (0-{})",
+                            sig.id,
+                            sig.location.offset_m,
+                            sig.location.edge_id,
+                            e.length_m()
+                        ),
+                        None,
+                        None,
+                    ));
+                }
+            }
+        }
+    }
+
+    issues
+}

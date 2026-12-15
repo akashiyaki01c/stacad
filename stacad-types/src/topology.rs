@@ -26,6 +26,8 @@ pub enum NodeKind {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Edge {
     pub id: u32,
+    #[serde(default)]
+    pub name: Option<String>,
     pub from_node: u32,
     pub to_node: u32,
     /// 対応する線形ID（任意）
