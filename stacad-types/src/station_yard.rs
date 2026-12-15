@@ -1,6 +1,10 @@
 use crate::alignment::Alignment;
+use crate::signal::Signal;
+use crate::topology::Topology;
+use crate::track_circuit::TrackCircuit;
+use crate::turnout::Turnout;
 
-/// 駅構内の線形セット（Phase 1 最小モデル）
+/// 駅構内の線形セット + トポロジー + 設備（Phase 1 モデル）
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StationYard {
     /// 駅ID
@@ -11,4 +15,16 @@ pub struct StationYard {
     /// 駅構内の線形（軌道中心線）
     #[serde(default)]
     pub alignments: Vec<Alignment>,
+    /// トポロジー
+    #[serde(default)]
+    pub topology: Topology,
+    /// 分岐器
+    #[serde(default)]
+    pub turnouts: Vec<Turnout>,
+    /// 軌道回路
+    #[serde(default)]
+    pub track_circuits: Vec<TrackCircuit>,
+    /// 信号機
+    #[serde(default)]
+    pub signals: Vec<Signal>,
 }
