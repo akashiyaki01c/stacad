@@ -41,16 +41,16 @@ impl IpView3<'_> {
         y.value.atan2(x.value)
     }
 
-	/// 対象の交会点から1つ後の交会点までの直線がつくる角度
-	pub fn next_angle(&self) -> f64 {
-		let x = self.next.position.x - self.current.position.x;
+    /// 対象の交会点から1つ後の交会点までの直線がつくる角度
+    pub fn next_angle(&self) -> f64 {
+        let x = self.next.position.x - self.current.position.x;
         let y = self.next.position.y - self.current.position.y;
 
         y.value.atan2(x.value)
-	}
+    }
 
-	/// 交会角 [rad]
-	pub fn intersection_angle(&self) -> f64 {
-		self.next_angle() - self.previous_angle()
-	}
+    /// 交会角 [rad]
+    pub fn intersection_angle(&self) -> f64 {
+        self.next_angle() - self.previous_angle()
+    }
 }

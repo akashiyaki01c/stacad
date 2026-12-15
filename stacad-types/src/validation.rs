@@ -18,8 +18,19 @@ pub struct ValidationIssue {
 }
 
 impl ValidationIssue {
-    fn error(code: &'static str, message: impl Into<String>, alignment_id: Option<u32>, point_id: Option<u32>) -> Self {
-        Self { code, severity: Severity::Error, message: message.into(), alignment_id, point_id }
+    fn error(
+        code: &'static str,
+        message: impl Into<String>,
+        alignment_id: Option<u32>,
+        point_id: Option<u32>,
+    ) -> Self {
+        Self {
+            code,
+            severity: Severity::Error,
+            message: message.into(),
+            alignment_id,
+            point_id,
+        }
     }
 }
 
@@ -56,7 +67,10 @@ pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
         if p.transition_length_m < 0.0 {
             issues.push(ValidationIssue::error(
                 "E_IP_TRANSITION_NEGATIVE",
-                format!("point {} has negative transition_length_m {}", p.id, p.transition_length_m),
+                format!(
+                    "point {} has negative transition_length_m {}",
+                    p.id, p.transition_length_m
+                ),
                 Some(alignment.id),
                 Some(p.id),
             ));
@@ -64,7 +78,10 @@ pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
         if p.transition_length_m > 0.0 {
             issues.push(ValidationIssue::error(
                 "E_TRANSITION_NOT_SUPPORTED",
-                format!("point {} has transition_length_m={} but transitions are not supported yet", p.id, p.transition_length_m),
+                format!(
+                    "point {} has transition_length_m={} but transitions are not supported yet",
+                    p.id, p.transition_length_m
+                ),
                 Some(alignment.id),
                 Some(p.id),
             ));

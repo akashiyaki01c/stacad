@@ -19,12 +19,18 @@ impl UnitVector2 {
 
     /// 左法線 (-y, x)
     pub fn left_normal(&self) -> Self {
-        Self { x: -self.y, y: self.x }
+        Self {
+            x: -self.y,
+            y: self.x,
+        }
     }
 
     /// 右法線 (y, -x)
     pub fn right_normal(&self) -> Self {
-        Self { x: self.y, y: -self.x }
+        Self {
+            x: self.y,
+            y: -self.x,
+        }
     }
 
     /// 角度 [rad] (atan2(y, x))

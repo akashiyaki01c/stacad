@@ -42,24 +42,24 @@ impl std::ops::Sub for Point2 {
 
 // point + vector = point
 impl std::ops::Add<Vector2> for Point2 {
-	type Output = Point2;
+    type Output = Point2;
 
-	fn add(self, rhs: Vector2) -> Self::Output {
-		Self::Output {
+    fn add(self, rhs: Vector2) -> Self::Output {
+        Self::Output {
             x: self.x + rhs.x,
             y: self.y + rhs.y,
         }
-	}
+    }
 }
 
 // point - vector = point
 impl std::ops::Sub<Vector2> for Point2 {
-	type Output = Point2;
+    type Output = Point2;
 
-	fn sub(self, rhs: Vector2) -> Self::Output {
-		Self::Output {
+    fn sub(self, rhs: Vector2) -> Self::Output {
+        Self::Output {
             x: self.x - rhs.x,
             y: self.y - rhs.y,
         }
-	}
+    }
 }
