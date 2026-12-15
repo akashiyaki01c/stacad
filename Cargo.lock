@@ -94,6 +94,17 @@ dependencies = [
 name = "stacad"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "stacad-export",
+ "stacad-types",
+ "uom",
+]
+
+[[package]]
+name = "stacad-export"
+version = "0.1.0"
+dependencies = [
+ "stacad-types",
  "uom",
 ]
 

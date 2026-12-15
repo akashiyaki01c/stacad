@@ -6,8 +6,12 @@ edition = "2024"
 [workspace]
 
 members = [
+    "stacad-export",
     "stacad-types",
 ]
 
 [dependencies]
+serde_json = "1"
+stacad-export = { path = "stacad-export" }
+stacad-types = { path = "stacad-types" }
 uom = "0.38.0"

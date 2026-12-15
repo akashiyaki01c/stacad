@@ -1,0 +1,380 @@
+use std::fmt::Write;
+
+use stacad_types::alignment::{Alignment, AlignmentSegment, BuiltAlignment, GeometryError};
+use stacad_types::point::Point2;
+use uom::si::f64::Length;
+use uom::si::length::meter;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypstOptions {
+    /// 曲線の1セグメントあたりの最大角度 [rad]
+    pub arc_step_rad: f64,
+    /// 図の余白 [mm]
+    pub margin_mm: f64,
+    /// グリッド間隔 [m]
+    pub grid_m: f64,
+    /// 座標ラベルを表示する
+    pub show_coordinates: bool,
+}
+
+impl Default for TypstOptions {
+    fn default() -> Self {
+        Self {
+            arc_step_rad: std::f64::consts::PI / 36.0,
+            margin_mm: 12.0,
+            grid_m: 20.0,
+            show_coordinates: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+}
+
+impl Bounds {
+    fn from_built(built: &[BuiltAlignment]) -> Self {
+        let mut b = Bounds {
+            min_x: f64::INFINITY,
+            min_y: f64::INFINITY,
+            max_x: f64::NEG_INFINITY,
+            max_y: f64::NEG_INFINITY,
+        };
+        for ba in built {
+            for seg in &ba.segments {
+                for p in segment_points(seg, TypstOptions::default().arc_step_rad) {
+                    b.add(p);
+                }
+            }
+        }
+        if !b.is_finite() {
+            b = Bounds {
+                min_x: 0.0,
+                min_y: 0.0,
+                max_x: 100.0,
+                max_y: 100.0,
+            };
+        }
+        b.expand(5.0);
+        b
+    }
+
+    fn add(&mut self, p: Point2) {
+        let x = p.x.get::<meter>();
+        let y = p.y.get::<meter>();
+        self.min_x = self.min_x.min(x);
+        self.min_y = self.min_y.min(y);
+        self.max_x = self.max_x.max(x);
+        self.max_y = self.max_y.max(y);
+    }
+
+    fn expand(&mut self, m: f64) {
+        self.min_x -= m;
+        self.min_y -= m;
+        self.max_x += m;
+        self.max_y += m;
+    }
+
+    fn width(&self) -> f64 {
+        self.max_x - self.min_x
+    }
+
+    fn height(&self) -> f64 {
+        self.max_y - self.min_y
+    }
+
+    fn is_finite(&self) -> bool {
+        self.min_x.is_finite()
+            && self.min_y.is_finite()
+            && self.max_x.is_finite()
+            && self.max_y.is_finite()
+    }
+}
+
+pub fn render_alignments_typst(
+    title: &str,
+    alignments: &[Alignment],
+    options: &TypstOptions,
+) -> Result<String, GeometryError> {
+    let built: Vec<BuiltAlignment> = alignments
+        .iter()
+        .map(|a| a.build())
+        .collect::<Result<_, GeometryError>>()?;
+
+    let bounds = Bounds::from_built(&built);
+    let page_w = 297.0; // A4 landscape [mm]
+    let page_h = 210.0;
+    let content_w = page_w - 2.0 * options.margin_mm;
+    let content_h = page_h - 2.0 * options.margin_mm - 24.0;
+    let scale = (content_w / bounds.width()).min(content_h / bounds.height());
+
+    let svg = render_svg(
+        &built, alignments, options, &bounds, scale, content_w, content_h,
+    );
+
+    let mut out = String::new();
+    writeln!(
+        out,
+        "#set page(width: 297mm, height: 210mm, margin: {}mm)",
+        options.margin_mm
+    )
+    .unwrap();
+    writeln!(out, "#set text(size: 9pt)").unwrap();
+    writeln!(
+        out,
+        "#text(size: 16pt, weight: \"bold\")[{}]",
+        escape_typst(title)
+    )
+    .unwrap();
+    writeln!(out, "#v(1mm)").unwrap();
+    writeln!(out, "距離程・座標単位: m / 縮尺: 1:{:.0}", 1000.0 / scale).unwrap();
+    writeln!(out, "#v(2mm)").unwrap();
+    writeln!(
+        out,
+        "#image(bytes(\"{}\"), width: {}mm)",
+        typst_string_literal(&svg),
+        content_w
+    )
+    .unwrap();
+    let _ = content_h;
+    Ok(out)
+}
+
+fn render_svg(
+    built: &[BuiltAlignment],
+    alignments: &[Alignment],
+    options: &TypstOptions,
+    b: &Bounds,
+    scale: f64,
+    w_mm: f64,
+    h_mm: f64,
+) -> String {
+    let mut s = String::new();
+    writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">",
+        fmt_num(w_mm),
+        fmt_num(h_mm),
+        fmt_num(w_mm),
+        fmt_num(h_mm)
+    )
+    .unwrap();
+
+    // 背景
+    writeln!(s, "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>").unwrap();
+
+    // grid
+    let gx0 = (b.min_x / options.grid_m).floor() * options.grid_m;
+    let gy0 = (b.min_y / options.grid_m).floor() * options.grid_m;
+    let mut gx = gx0;
+    while gx <= b.max_x {
+        let (u, _) = to_canvas(gx, b.min_y, b, scale);
+        writeln!(
+            s,
+            "<line x1=\"{u}\" y1=\"0\" x2=\"{u}\" y2=\"{}\" stroke=\"#ddd\" stroke-width=\"0.3\"/>",
+            fmt_num(h_mm)
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "<text x=\"{u}\" y=\"{}\" font-size=\"7\" fill=\"#888\">{}</text>",
+            fmt_num(h_mm - 2.0),
+            fmt_num(gx)
+        )
+        .unwrap();
+        gx += options.grid_m;
+    }
+    let mut gy = gy0;
+    while gy <= b.max_y {
+        let (_, v) = to_canvas(b.min_x, gy, b, scale);
+        writeln!(
+            s,
+            "<line x1=\"0\" y1=\"{v}\" x2=\"{}\" y2=\"{v}\" stroke=\"#ddd\" stroke-width=\"0.3\"/>",
+            fmt_num(w_mm)
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "<text x=\"2\" y=\"{}\" font-size=\"7\" fill=\"#888\">{}</text>",
+            fmt_num(v - 1.5),
+            fmt_num(gy)
+        )
+        .unwrap();
+        gy += options.grid_m;
+    }
+
+    for (idx, (alignment, ba)) in alignments.iter().zip(built.iter()).enumerate() {
+        let color = palette(idx);
+        for seg in &ba.segments {
+            let pts = segment_points(seg, options.arc_step_rad);
+            let points: Vec<String> = pts
+                .iter()
+                .map(|p| {
+                    let (u, v) = to_canvas_m(*p, b, scale);
+                    format!("{},{}", fmt_num(u), fmt_num(v))
+                })
+                .collect();
+            writeln!(
+                s,
+                "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.2\"/>",
+                points.join(" "),
+                color
+            )
+            .unwrap();
+        }
+
+        for p in &alignment.points {
+            let (u, v) = to_canvas_m(p.position(), b, scale);
+            writeln!(
+                s,
+                "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.5\" fill=\"{color}\"/>"
+            )
+            .unwrap();
+            if options.show_coordinates {
+                writeln!(
+                    s,
+                    "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"{color}\">IP{} ({}, {})</text>",
+                    fmt_num(u + 2.0),
+                    fmt_num(v + 2.0),
+                    p.id,
+                    fmt_num(p.x_m),
+                    fmt_num(p.y_m)
+                )
+                .unwrap();
+            }
+        }
+
+        for seg in &ba.segments {
+            if let AlignmentSegment::Arc { ip_id, bc, ec, .. } = seg {
+                for (label, p) in [("BC", bc), ("EC", ec)] {
+                    let (u, v) = to_canvas_m(*p, b, scale);
+                    writeln!(s, "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.2\" fill=\"#00f\"/>").unwrap();
+                    writeln!(
+                        s,
+                        "<text x=\"{}\" y=\"{}\" font-size=\"7\" fill=\"#00f\">{}{}</text>",
+                        fmt_num(u + 2.0),
+                        fmt_num(v - 2.0),
+                        label,
+                        ip_id
+                    )
+                    .unwrap();
+                }
+            }
+
+            let kp = (seg.start_kp_m() + seg.end_kp_m()) / 2.0;
+            let p = mid_point(seg, options.arc_step_rad);
+            let (u, v) = to_canvas_m(p, b, scale);
+            writeln!(
+                s,
+                "<text x=\"{}\" y=\"{}\" font-size=\"7\">kp {}</text>",
+                fmt_num(u),
+                fmt_num(v - 4.0),
+                fmt_num(kp)
+            )
+            .unwrap();
+        }
+
+        if let Some(name) = &alignment.name {
+            let p = ba
+                .point_at(ba.start_kp_m())
+                .unwrap_or(alignment.points[0].position());
+            let (u, v) = to_canvas_m(p, b, scale);
+            writeln!(
+                s,
+                "<text x=\"{}\" y=\"{}\" font-size=\"9\" font-weight=\"bold\" fill=\"{}\">{}</text>",
+                fmt_num(u),
+                fmt_num(v + 10.0),
+                color,
+                escape_xml(name)
+            )
+            .unwrap();
+        }
+    }
+
+    writeln!(s, "</svg>").unwrap();
+    s
+}
+
+fn segment_points(seg: &AlignmentSegment, arc_step_rad: f64) -> Vec<Point2> {
+    match *seg {
+        AlignmentSegment::Line { start, end, .. } => vec![start, end],
+        AlignmentSegment::Arc {
+            center,
+            radius_m,
+            start_angle_rad,
+            delta_angle_rad,
+            ..
+        } => {
+            let steps = ((delta_angle_rad.abs() / arc_step_rad).ceil() as usize).clamp(2, 360);
+            (0..=steps)
+                .map(|i| {
+                    let a = start_angle_rad + delta_angle_rad * (i as f64 / steps as f64);
+                    point_on_circle(center, radius_m, a)
+                })
+                .collect()
+        }
+    }
+}
+
+fn mid_point(seg: &AlignmentSegment, arc_step_rad: f64) -> Point2 {
+    match *seg {
+        AlignmentSegment::Line { start, end, .. } => Point2::new(
+            start.x + (end.x - start.x) * 0.5,
+            start.y + (end.y - start.y) * 0.5,
+        ),
+        AlignmentSegment::Arc { .. } => {
+            let pts = segment_points(seg, arc_step_rad);
+            pts[pts.len() / 2]
+        }
+    }
+}
+
+fn point_on_circle(center: Point2, radius_m: f64, angle_rad: f64) -> Point2 {
+    Point2::new(
+        center.x + Length::new::<meter>(radius_m * angle_rad.cos()),
+        center.y + Length::new::<meter>(radius_m * angle_rad.sin()),
+    )
+}
+
+fn to_canvas(x_m: f64, y_m: f64, b: &Bounds, scale: f64) -> (f64, f64) {
+    ((x_m - b.min_x) * scale, (b.max_y - y_m) * scale)
+}
+
+fn to_canvas_m(p: Point2, b: &Bounds, scale: f64) -> (f64, f64) {
+    to_canvas(p.x.get::<meter>(), p.y.get::<meter>(), b, scale)
+}
+
+fn fmt_num(v: f64) -> String {
+    let s = format!("{:.3}", v);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn palette(i: usize) -> &'static str {
+    const COLORS: &[&str] = &[
+        "#000", "#0057b8", "#c62828", "#2e7d32", "#6a1b9a", "#ef6c00",
+    ];
+    COLORS[i % COLORS.len()]
+}
+
+fn escape_typst(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]")
+}
+
+fn typst_string_literal(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}
+
+fn escape_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}

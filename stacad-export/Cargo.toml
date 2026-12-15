@@ -1,0 +1,8 @@
+[package]
+name = "stacad-export"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+stacad-types = { path = "../stacad-types" }
+uom = "0.38.0"

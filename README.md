@@ -1,0 +1,38 @@
+# stacad
+
+鉄道構内配線定義システムの実装リポジトリ。
+
+## 線形定義とPDF出力
+
+`examples/station-yard.json` を PDF に変換する:
+
+```bash
+cargo run -- pdf examples/station-yard.json out/line.pdf
+```
+
+Typst ソースのみを出力する（PDF変換なし、デバッグ用）:
+
+```bash
+cargo run -- pdf examples/station-yard.json out/line.typ --typ-only
+```
+
+PDF 化には `typst` CLI が必要。
+
+```bash
+brew install typst
+```
+
+出力には以下が含まれる:
+
+- 線形（直線・円曲線）
+- IP / BC / EC
+- 距離程ラベル
+- 座標グリッド
+- 縮尺
+
+## テスト
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
