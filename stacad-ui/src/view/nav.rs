@@ -14,6 +14,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
         if ui.button("Turnout追加").clicked() { app.add_turnout(); }
         if ui.button("Signal追加").clicked() { app.add_signal(); }
         if ui.button("TrackCircuit追加").clicked() { app.add_track_circuit(); }
+        if ui.button("Route追加").clicked() { app.add_route(); }
         if ui.button("削除").clicked() { app.delete_selection(); }
     });
     ui.separator();

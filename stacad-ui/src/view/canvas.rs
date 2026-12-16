@@ -42,14 +42,31 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
     // edges (logical)
     if app.display.show_edges {
         if let Some(yard) = &app.document.project.yard {
+            let selected_route_path: Vec<u32> = match app.selection {
+                Some(Selection::Route { id }) => yard.routes.iter().find(|r| r.id == id).map(|r| r.path.clone()).unwrap_or_default(),
+                _ => Vec::new(),
+            };
             for e in &yard.topology.edges {
                 let p1 = app.resolved.node_positions.get(&e.from_node).copied();
                 let p2 = app.resolved.node_positions.get(&e.to_node).copied();
                 if let (Some(p1), Some(p2)) = (p1, p2) {
                     let a = app.viewport.world_point_to_screen(rect, p1);
                     let b = app.viewport.world_point_to_screen(rect, p2);
-                    let color = if e.alignment_id.is_some() { egui::Color32::from_gray(180) } else { egui::Color32::from_rgb(120, 120, 120) };
-                    let width = if app.selection == Some(Selection::Edge { id: e.id }) { 2.5_f32 } else { 1.0_f32 };
+                    let in_route = selected_route_path.contains(&e.id);
+                    let color = if in_route {
+                        egui::Color32::from_rgb(0, 160, 220)
+                    } else if e.alignment_id.is_some() {
+                        egui::Color32::from_gray(180)
+                    } else {
+                        egui::Color32::from_rgb(120, 120, 120)
+                    };
+                    let width = if app.selection == Some(Selection::Edge { id: e.id }) {
+                        3.0_f32
+                    } else if in_route {
+                        3.0_f32
+                    } else {
+                        1.0_f32
+                    };
                     painter.line_segment([a, b], egui::Stroke::new(width, color));
                 }
             }

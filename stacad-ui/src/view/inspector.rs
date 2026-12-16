@@ -98,7 +98,21 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let Some(mut tc) = yard.track_circuits.iter().find(|t| t.id == id).cloned() else { return; };
             let mut name = tc.name.clone().unwrap_or_default();
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
-            ui.label(format!("ranges: {}", tc.ranges.len()));
+            ui.label("ranges (edge_id, from_m, to_m)");
+            let mut remove = None;
+            for (i, r) in tc.ranges.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut r.edge_id).prefix("edge ").speed(1.0));
+                    ui.add(egui::DragValue::new(&mut r.from_m).prefix("from ").speed(0.1));
+                    ui.add(egui::DragValue::new(&mut r.to_m).prefix("to ").speed(0.1));
+                    if ui.button("x").clicked() { remove = Some(i); }
+                });
+            }
+            if let Some(i) = remove { tc.ranges.remove(i); }
+            if ui.button("range追加").clicked() {
+                let edge_id = tc.ranges.last().map(|r| r.edge_id).or_else(|| yard.topology.edges.first().map(|e| e.id)).unwrap_or(0);
+                tc.ranges.push(stacad_types::track_circuit::TrackRange { edge_id, from_m: 0.0, to_m: 10.0 });
+            }
             if ui.button("適用").clicked() {
                 tc.name = if name.is_empty() { None } else { Some(name) };
                 app.apply_edit(EditCommand::SetTrackCircuit(tc));
@@ -111,6 +125,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
             ui.add(egui::DragValue::new(&mut s.location.edge_id).prefix("edge_id ").speed(1.0));
             ui.add(egui::DragValue::new(&mut s.location.offset_m).prefix("offset_m ").speed(0.1));
+            ui.horizontal(|ui| {
+                ui.label("direction");
+                ui.selectable_value(&mut s.direction, stacad_types::signal::Direction::Forward, "Forward");
+                ui.selectable_value(&mut s.direction, stacad_types::signal::Direction::Reverse, "Reverse");
+            });
             if ui.button("適用").clicked() {
                 s.name = if name.is_empty() { None } else { Some(name) };
                 app.apply_edit(EditCommand::SetSignal(s));
@@ -126,13 +145,31 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             }
         }
         Selection::Route { id } => {
-            if let Some(yard) = &app.document.project.yard {
-                if let Some(r) = yard.routes.iter().find(|r| r.id == id) {
-                    ui.label(format!("name: {}", r.name));
-                    ui.label(format!("kind: {:?}", r.kind));
-                    ui.label(format!("start_signal: {}", r.start_signal));
-                    ui.label(format!("path edges: {:?}", r.path));
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut r) = yard.routes.iter().find(|r| r.id == id).cloned() else { return; };
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut r.name); });
+            ui.add(egui::DragValue::new(&mut r.start_signal).prefix("start_signal ").speed(1.0));
+            ui.label("path edge ids (comma separated)");
+            let mut path_text = r.path.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",");
+            if ui.text_edit_singleline(&mut path_text).changed() {
+                r.path = path_text
+                    .split(',')
+                    .filter_map(|s| s.trim().parse::<u32>().ok())
+                    .collect();
+            }
+            // quick continuity check
+            let mut prev_to = None;
+            let mut ok = true;
+            for edge_id in &r.path {
+                let Some(e) = yard.topology.edge(*edge_id) else { ok = false; break; };
+                if let Some(prev) = prev_to {
+                    if prev != e.from_node && prev != e.to_node { ok = false; break; }
                 }
+                prev_to = Some(if prev_to == Some(e.from_node) { e.to_node } else { e.to_node });
+            }
+            ui.label(if ok { "path: 連続性チェックOK(簡易)" } else { "path: 連続性に問題があります" });
+            if ui.button("適用").clicked() {
+                app.apply_edit(EditCommand::SetRoute(r));
             }
         }
     }

@@ -345,6 +345,31 @@ impl StacadApp {
         self.selection = Some(Selection::TrackCircuit { id });
     }
 
+    pub fn add_route(&mut self) {
+        if !self.ensure_yard() { return; }
+        let yard = self.document.project.yard.as_ref().unwrap();
+        let Some(signal) = yard.signals.first() else {
+            self.status = Some("Route追加にはSignalが必要です".to_string());
+            return;
+        };
+        let id = ids::next_route_id(yard);
+        let path = yard.topology.edges.first().map(|e| vec![e.id]).unwrap_or_default();
+        let route = stacad_types::route::Route {
+            id,
+            name: format!("R{id}"),
+            kind: stacad_types::route::RouteKind::Home,
+            start_signal: signal.id,
+            end: stacad_types::route::RouteEnd::TrackEnd { node_id: yard.topology.nodes.last().map(|n| n.id).unwrap_or(0) },
+            path,
+            turnout_positions: Vec::new(),
+            signal_controls: Vec::new(),
+            conflicts: Vec::new(),
+            approach_lock: None,
+        };
+        self.apply_edit(edit::EditCommand::AddRoute(route));
+        self.selection = Some(Selection::Route { id });
+    }
+
     pub fn delete_selection(&mut self) {
         let Some(sel) = self.selection else { return; };
         let refs = self.reference_count(sel);
@@ -359,7 +384,8 @@ impl StacadApp {
             Selection::Turnout { id } => edit::EditCommand::RemoveTurnout { id },
             Selection::TrackCircuit { id } => edit::EditCommand::RemoveTrackCircuit { id },
             Selection::Signal { id } => edit::EditCommand::RemoveSignal { id },
-            Selection::Port { .. } | Selection::Route { .. } => return,
+            Selection::Route { id } => edit::EditCommand::RemoveRoute { id },
+            Selection::Port { .. } => return,
         };
         self.apply_edit(cmd);
         self.selection = None;

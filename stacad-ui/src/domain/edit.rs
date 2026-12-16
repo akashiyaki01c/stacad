@@ -1,5 +1,6 @@
 use stacad_types::alignment::{Alignment, AlignmentPoint};
 use stacad_types::point::Point2;
+use stacad_types::route::Route;
 use stacad_types::signal::Signal;
 use stacad_types::station_yard::StationYard;
 use stacad_types::topology::{Edge, Node};
@@ -42,6 +43,10 @@ pub enum EditCommand {
     AddSignal(Signal),
     RemoveSignal { id: u32 },
     SetSignal(Signal),
+
+    AddRoute(Route),
+    RemoveRoute { id: u32 },
+    SetRoute(Route),
 }
 
 pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> {
@@ -117,6 +122,13 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetSignal(signal) => {
             let s = yard_mut(doc)?.signals.iter_mut().find(|s| s.id == signal.id).ok_or("signal not found")?;
             *s = signal;
+        }
+
+        EditCommand::AddRoute(route) => yard_mut(doc)?.routes.push(route),
+        EditCommand::RemoveRoute { id } => yard_mut(doc)?.routes.retain(|r| r.id != id),
+        EditCommand::SetRoute(route) => {
+            let r = yard_mut(doc)?.routes.iter_mut().find(|r| r.id == route.id).ok_or("route not found")?;
+            *r = route;
         }
     }
     doc.mark_dirty();
