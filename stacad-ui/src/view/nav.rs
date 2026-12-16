@@ -6,16 +6,15 @@ use crate::model::selection::Selection;
 pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
     ui.heading("要素");
     ui.separator();
-    ui.horizontal(|ui| {
-        if ui.button("線形追加").clicked() {
-            app.add_alignment();
-        }
-        if ui.button("IP追加").clicked() {
-            app.add_point_to_selected_alignment();
-        }
-        if ui.button("削除").clicked() {
-            app.delete_selection();
-        }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("線形追加").clicked() { app.add_alignment(); }
+        if ui.button("IP追加").clicked() { app.add_point_to_selected_alignment(); }
+        if ui.button("Node追加").clicked() { app.add_node(); }
+        if ui.button("Edge追加").clicked() { app.add_edge(); }
+        if ui.button("Turnout追加").clicked() { app.add_turnout(); }
+        if ui.button("Signal追加").clicked() { app.add_signal(); }
+        if ui.button("TrackCircuit追加").clicked() { app.add_track_circuit(); }
+        if ui.button("削除").clicked() { app.delete_selection(); }
     });
     ui.separator();
     egui::ScrollArea::vertical().show(ui, |ui| {

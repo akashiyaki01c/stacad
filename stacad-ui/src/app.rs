@@ -36,6 +36,7 @@ pub struct StacadApp {
     pub mouse_world: Option<(f64, f64)>,
     pub needs_fit: bool,
     pub pending_fit: Option<(f64, f64, f64, f64)>,
+    pub dragging: Option<Selection>,
 }
 
 impl Default for StacadApp {
@@ -52,6 +53,7 @@ impl Default for StacadApp {
             mouse_world: None,
             needs_fit: true,
             pending_fit: None,
+            dragging: None,
         };
         app.refresh_resolved();
         app.run_validation();
@@ -235,8 +237,120 @@ impl StacadApp {
         self.selection = Some(Selection::AlignmentPoint { alignment_id, point_id: id });
     }
 
+    pub fn ensure_yard(&mut self) -> bool {
+        if self.document.project.yard.is_none() {
+            self.document.project.yard = Some(stacad_types::station_yard::StationYard {
+                id: 1,
+                name: Some("新規駅".to_string()),
+                alignments: std::mem::take(&mut self.document.project.alignments),
+                topology: Default::default(),
+                turnouts: Vec::new(),
+                track_circuits: Vec::new(),
+                signals: Vec::new(),
+                routes: Vec::new(),
+            });
+            self.document.mode = crate::model::project::ProjectMode::Yard;
+            self.document.dirty = true;
+            self.refresh_resolved();
+        }
+        self.document.project.yard.is_some()
+    }
+
+    pub fn add_node(&mut self) {
+        if !self.ensure_yard() { return; }
+        let yard = self.document.project.yard.as_ref().unwrap();
+        let id = ids::next_node_id(yard);
+        let (x, y) = (self.viewport.center_x_m, self.viewport.center_y_m);
+        let node = stacad_types::topology::Node {
+            id,
+            kind: stacad_types::topology::NodeKind::Endpoint,
+            position: Some(stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(x), uom::si::f64::Length::new::<uom::si::length::meter>(y))),
+            name: Some(format!("Node {id}")),
+        };
+        self.apply_edit(edit::EditCommand::AddNode(node));
+        self.selection = Some(Selection::Node { id });
+    }
+
+    pub fn add_edge(&mut self) {
+        if !self.ensure_yard() { return; }
+        let yard = self.document.project.yard.as_ref().unwrap();
+        let mut nodes: Vec<u32> = yard.topology.nodes.iter().map(|n| n.id).collect();
+        nodes.sort();
+        if nodes.len() < 2 {
+            self.status = Some("Edge追加には2つ以上のNodeが必要です".to_string());
+            return;
+        }
+        let (from_node, to_node) = (nodes[nodes.len()-2], nodes[nodes.len()-1]);
+        let id = ids::next_edge_id(yard);
+        let edge = stacad_types::topology::Edge {
+            id, name: Some(format!("Edge {id}")), from_node, to_node,
+            alignment_id: None, start_kp_m: 0.0, end_kp_m: 100.0, length_m: None,
+        };
+        self.apply_edit(edit::EditCommand::AddEdge(edge));
+        self.selection = Some(Selection::Edge { id });
+    }
+
+    pub fn add_turnout(&mut self) {
+        if !self.ensure_yard() { return; }
+        let yard = self.document.project.yard.as_ref().unwrap();
+        let id = ids::next_turnout_id(yard);
+        let t = stacad_types::turnout::Turnout {
+            id,
+            position: stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(self.viewport.center_x_m), uom::si::f64::Length::new::<uom::si::length::meter>(self.viewport.center_y_m)),
+            angle: 0.0,
+            number: 8.0,
+            branch_ratio: 1.0,
+            ports: None,
+            branch_side: Some(1.0),
+        };
+        self.apply_edit(edit::EditCommand::AddTurnout(t));
+        self.selection = Some(Selection::Turnout { id });
+    }
+
+    pub fn add_signal(&mut self) {
+        if !self.ensure_yard() { return; }
+        let yard = self.document.project.yard.as_ref().unwrap();
+        let Some(edge) = yard.topology.edges.first() else {
+            self.status = Some("Signal追加にはEdgeが必要です".to_string());
+            return;
+        };
+        let id = ids::next_signal_id(yard);
+        let s = stacad_types::signal::Signal {
+            id,
+            name: Some(format!("Signal {id}")),
+            kind: stacad_types::signal::SignalKind::Home,
+            location: stacad_types::signal::TrackLocation { edge_id: edge.id, offset_m: 0.0 },
+            direction: stacad_types::signal::Direction::Forward,
+            aspects: vec![stacad_types::signal::SignalAspect::G, stacad_types::signal::SignalAspect::R],
+        };
+        self.apply_edit(edit::EditCommand::AddSignal(s));
+        self.selection = Some(Selection::Signal { id });
+    }
+
+    pub fn add_track_circuit(&mut self) {
+        if !self.ensure_yard() { return; }
+        let yard = self.document.project.yard.as_ref().unwrap();
+        let Some(edge) = yard.topology.edges.first() else {
+            self.status = Some("TrackCircuit追加にはEdgeが必要です".to_string());
+            return;
+        };
+        let id = ids::next_track_circuit_id(yard);
+        let tc = stacad_types::track_circuit::TrackCircuit {
+            id,
+            name: Some(format!("TC {id}")),
+            kind: stacad_types::track_circuit::TrackCircuitKind::Berth,
+            ranges: vec![stacad_types::track_circuit::TrackRange { edge_id: edge.id, from_m: 0.0, to_m: edge.end_kp_m.max(10.0) }],
+        };
+        self.apply_edit(edit::EditCommand::AddTrackCircuit(tc));
+        self.selection = Some(Selection::TrackCircuit { id });
+    }
+
     pub fn delete_selection(&mut self) {
         let Some(sel) = self.selection else { return; };
+        let refs = self.reference_count(sel);
+        if refs > 0 {
+            self.status = Some(format!("{} は {} 件から参照されています。削除すると参照切れになります（削除は実行しました）", sel.label(), refs));
+        }
         let cmd = match sel {
             Selection::Alignment { id } => edit::EditCommand::RemoveAlignment { id },
             Selection::AlignmentPoint { alignment_id, point_id } => edit::EditCommand::RemovePoint { alignment_id, point_id },
@@ -249,6 +363,27 @@ impl StacadApp {
         };
         self.apply_edit(cmd);
         self.selection = None;
+    }
+
+    fn reference_count(&self, sel: Selection) -> usize {
+        let Some(yard) = &self.document.project.yard else { return 0; };
+        match sel {
+            Selection::Node { id } => {
+                yard.topology.edges.iter().filter(|e| e.from_node == id || e.to_node == id).count()
+                + yard.topology.ports.iter().filter(|p| p.node_id == id).count()
+            }
+            Selection::Edge { id } => {
+                yard.track_circuits.iter().flat_map(|t| &t.ranges).filter(|r| r.edge_id == id).count()
+                + yard.signals.iter().filter(|s| s.location.edge_id == id).count()
+                + yard.routes.iter().filter(|r| r.path.contains(&id)).count()
+            }
+            Selection::Alignment { id } => yard.topology.edges.iter().filter(|e| e.alignment_id == Some(id)).count(),
+            Selection::Turnout { id } => {
+                yard.topology.ports.iter().filter(|p| p.owner_id == id).count()
+                + yard.routes.iter().flat_map(|r| &r.turnout_positions).filter(|tp| tp.turnout_id == id).count()
+            }
+            _ => 0,
+        }
     }
 
     pub fn snap(&self, v: f64) -> f64 {

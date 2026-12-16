@@ -17,8 +17,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
         }
     }
 
-    // pan/zoom
-    if response.dragged() {
+    // pan/zoom only when not dragging an object
+    if response.dragged() && app.dragging.is_none() {
         app.viewport.pan_pixels(response.drag_delta());
     }
     if response.hovered() {
@@ -178,11 +178,49 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
         }
     }
 
-    // interactions: click select
+    // interactions
+    if response.drag_started() {
+        if let Some(pointer) = response.interact_pointer_pos() {
+            if let Some(sel) = hit_test(app, rect, pointer) {
+                app.selection = Some(sel);
+                if matches!(sel, Selection::AlignmentPoint {..} | Selection::Node {..} | Selection::Turnout {..}) {
+                    app.dragging = Some(sel);
+                }
+            }
+        }
+    }
+    if response.dragged() {
+        if let (Some(pointer), Some(sel)) = (response.interact_pointer_pos(), app.dragging) {
+            let (x, y) = app.viewport.screen_to_world(rect, pointer);
+            let (x, y) = (app.snap(x), app.snap(y));
+            match sel {
+                Selection::AlignmentPoint { alignment_id, point_id } => {
+                    let _ = crate::domain::edit::apply(&mut app.document, crate::domain::edit::EditCommand::MovePoint { alignment_id, point_id, x_m: x, y_m: y });
+                    app.refresh_resolved();
+                }
+                Selection::Node { id } => {
+                    let _ = crate::domain::edit::apply(&mut app.document, crate::domain::edit::EditCommand::MoveNode { id, x_m: x, y_m: y });
+                    app.refresh_resolved();
+                }
+                Selection::Turnout { id } => {
+                    let _ = crate::domain::edit::apply(&mut app.document, crate::domain::edit::EditCommand::MoveTurnout { id, x_m: x, y_m: y });
+                    app.refresh_resolved();
+                }
+                _ => {}
+            }
+        }
+    }
+    if response.drag_stopped() && app.dragging.take().is_some() {
+        app.document.dirty = true;
+        app.run_validation();
+        app.status = Some("要素を移動しました".to_string());
+    }
     if response.clicked() {
         if let Some(pointer) = response.interact_pointer_pos() {
             if let Some(sel) = hit_test(app, rect, pointer) {
                 app.selection = Some(sel);
+            } else {
+                // keep selection
             }
         }
     }
