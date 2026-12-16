@@ -1,0 +1,139 @@
+use eframe::egui;
+
+use crate::app::StacadApp;
+use crate::domain::edit::EditCommand;
+use crate::domain::resolve;
+use crate::model::selection::Selection;
+
+pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
+    ui.heading("プロパティ");
+    ui.separator();
+    let Some(sel) = app.selection else {
+        ui.label("要素を選択してください。");
+        return;
+    };
+    ui.label(sel.label());
+    ui.separator();
+
+    match sel {
+        Selection::Alignment { id } => {
+            let Some(mut a) = resolve::alignment_by_id(&app.document.project, id).cloned() else { return; };
+            let mut name = a.name.clone().unwrap_or_default();
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            ui.add(egui::DragValue::new(&mut a.start_kp_m).prefix("start_kp_m ").speed(0.1));
+            if ui.button("適用").clicked() {
+                app.apply_edit(EditCommand::SetAlignmentName { id, name: if name.is_empty() { None } else { Some(name) } });
+                app.apply_edit(EditCommand::SetAlignmentStartKp { id, start_kp_m: a.start_kp_m });
+            }
+            ui.label(format!("points: {}", a.points.len()));
+        }
+        Selection::AlignmentPoint { alignment_id, point_id } => {
+            let Some(a) = resolve::alignment_by_id(&app.document.project, alignment_id).cloned() else { return; };
+            let Some(mut p) = a.points.into_iter().find(|p| p.id == point_id) else { return; };
+            ui.add(egui::DragValue::new(&mut p.x_m).prefix("x_m ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut p.y_m).prefix("y_m ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut p.radius_m).prefix("radius_m ").speed(1.0).range(0.0..=100000.0));
+            ui.add(egui::DragValue::new(&mut p.transition_length_m).prefix("transition_m ").speed(1.0).range(0.0..=100000.0));
+            if ui.button("適用").clicked() {
+                app.apply_edit(EditCommand::SetPoint { alignment_id, point: p });
+            }
+        }
+        Selection::Node { id } => {
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut n) = yard.topology.nodes.iter().find(|n| n.id == id).cloned() else { return; };
+            let mut name = n.name.clone().unwrap_or_default();
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            let mut x = n.position.map(|p| p.x.get::<uom::si::length::meter>()).unwrap_or(0.0);
+            let mut y = n.position.map(|p| p.y.get::<uom::si::length::meter>()).unwrap_or(0.0);
+            let mut has_pos = n.position.is_some();
+            ui.checkbox(&mut has_pos, "position");
+            ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1));
+            if ui.button("適用").clicked() {
+                n.name = if name.is_empty() { None } else { Some(name) };
+                n.position = if has_pos {
+                    Some(stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(x), uom::si::f64::Length::new::<uom::si::length::meter>(y)))
+                } else { None };
+                app.apply_edit(EditCommand::SetNode(n));
+            }
+        }
+        Selection::Edge { id } => {
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut e) = yard.topology.edges.iter().find(|e| e.id == id).cloned() else { return; };
+            let mut name = e.name.clone().unwrap_or_default();
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            ui.add(egui::DragValue::new(&mut e.from_node).prefix("from_node ").speed(1.0));
+            ui.add(egui::DragValue::new(&mut e.to_node).prefix("to_node ").speed(1.0));
+            let mut align = e.alignment_id.unwrap_or(0);
+            ui.add(egui::DragValue::new(&mut align).prefix("alignment_id(0=none) ").speed(1.0));
+            ui.add(egui::DragValue::new(&mut e.start_kp_m).prefix("start_kp_m ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut e.end_kp_m).prefix("end_kp_m ").speed(0.1));
+            if ui.button("適用").clicked() {
+                e.name = if name.is_empty() { None } else { Some(name) };
+                e.alignment_id = if align == 0 { None } else { Some(align) };
+                app.apply_edit(EditCommand::SetEdge(e));
+            }
+        }
+        Selection::Turnout { id } => {
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut t) = yard.turnouts.iter().find(|t| t.id == id).cloned() else { return; };
+            let mut x = t.position.x.get::<uom::si::length::meter>();
+            let mut y = t.position.y.get::<uom::si::length::meter>();
+            ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut t.angle).prefix("angle_rad ").speed(0.01));
+            ui.label(format!("angle_deg: {:.3}", t.angle.to_degrees()));
+            ui.add(egui::DragValue::new(&mut t.number).prefix("number ").speed(0.1));
+            ui.add(egui::DragValue::new(&mut t.branch_ratio).prefix("branch_ratio ").speed(0.01));
+            let mut side = t.branch_side.unwrap_or(1.0);
+            ui.add(egui::DragValue::new(&mut side).prefix("branch_side ").speed(1.0));
+            if ui.button("適用").clicked() {
+                t.position = stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(x), uom::si::f64::Length::new::<uom::si::length::meter>(y));
+                t.branch_side = Some(side);
+                app.apply_edit(EditCommand::SetTurnout(t));
+            }
+        }
+        Selection::TrackCircuit { id } => {
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut tc) = yard.track_circuits.iter().find(|t| t.id == id).cloned() else { return; };
+            let mut name = tc.name.clone().unwrap_or_default();
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            ui.label(format!("ranges: {}", tc.ranges.len()));
+            if ui.button("適用").clicked() {
+                tc.name = if name.is_empty() { None } else { Some(name) };
+                app.apply_edit(EditCommand::SetTrackCircuit(tc));
+            }
+        }
+        Selection::Signal { id } => {
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut s) = yard.signals.iter().find(|s| s.id == id).cloned() else { return; };
+            let mut name = s.name.clone().unwrap_or_default();
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            ui.add(egui::DragValue::new(&mut s.location.edge_id).prefix("edge_id ").speed(1.0));
+            ui.add(egui::DragValue::new(&mut s.location.offset_m).prefix("offset_m ").speed(0.1));
+            if ui.button("適用").clicked() {
+                s.name = if name.is_empty() { None } else { Some(name) };
+                app.apply_edit(EditCommand::SetSignal(s));
+            }
+        }
+        Selection::Port { id } => {
+            if let Some(yard) = &app.document.project.yard {
+                if let Some(p) = yard.topology.ports.iter().find(|p| p.id == id) {
+                    ui.label(format!("owner: {:?} #{}", p.owner_kind, p.owner_id));
+                    ui.label(format!("name: {}", p.name));
+                    ui.label(format!("node_id: {}", p.node_id));
+                }
+            }
+        }
+        Selection::Route { id } => {
+            if let Some(yard) = &app.document.project.yard {
+                if let Some(r) = yard.routes.iter().find(|r| r.id == id) {
+                    ui.label(format!("name: {}", r.name));
+                    ui.label(format!("kind: {:?}", r.kind));
+                    ui.label(format!("start_signal: {}", r.start_signal));
+                    ui.label(format!("path edges: {:?}", r.path));
+                }
+            }
+        }
+    }
+}
