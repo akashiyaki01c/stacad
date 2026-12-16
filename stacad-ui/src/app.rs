@@ -37,6 +37,7 @@ pub struct StacadApp {
     pub needs_fit: bool,
     pub pending_fit: Option<(f64, f64, f64, f64)>,
     pub dragging: Option<Selection>,
+    pub pending_delete: Option<(Selection, usize)>,
 }
 
 impl Default for StacadApp {
@@ -54,6 +55,7 @@ impl Default for StacadApp {
             needs_fit: true,
             pending_fit: None,
             dragging: None,
+            pending_delete: None,
         };
         app.refresh_resolved();
         app.run_validation();
@@ -370,12 +372,28 @@ impl StacadApp {
         self.selection = Some(Selection::Route { id });
     }
 
-    pub fn delete_selection(&mut self) {
+    pub fn request_delete_selection(&mut self) {
         let Some(sel) = self.selection else { return; };
         let refs = self.reference_count(sel);
         if refs > 0 {
-            self.status = Some(format!("{} は {} 件から参照されています。削除すると参照切れになります（削除は実行しました）", sel.label(), refs));
+            self.pending_delete = Some((sel, refs));
+            self.status = Some(format!("{} は {} 件から参照されています", sel.label(), refs));
+        } else {
+            self.delete_selection_confirmed(sel);
         }
+    }
+
+    pub fn confirm_pending_delete(&mut self) {
+        if let Some((sel, _)) = self.pending_delete.take() {
+            self.delete_selection_confirmed(sel);
+        }
+    }
+
+    pub fn cancel_pending_delete(&mut self) {
+        self.pending_delete = None;
+    }
+
+    fn delete_selection_confirmed(&mut self, sel: Selection) {
         let cmd = match sel {
             Selection::Alignment { id } => edit::EditCommand::RemoveAlignment { id },
             Selection::AlignmentPoint { alignment_id, point_id } => edit::EditCommand::RemovePoint { alignment_id, point_id },
@@ -389,6 +407,7 @@ impl StacadApp {
         };
         self.apply_edit(cmd);
         self.selection = None;
+        self.status = Some("削除しました".to_string());
     }
 
     fn reference_count(&self, sel: Selection) -> usize {

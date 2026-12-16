@@ -3,6 +3,15 @@ use eframe::egui;
 use crate::app::StacadApp;
 
 pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
+    if let Some((sel, refs)) = app.pending_delete.clone() {
+        egui::Window::new("削除確認").collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+            ui.label(format!("{} は {} 件から参照されています。削除すると参照切れになります。", sel.label(), refs));
+            ui.horizontal(|ui| {
+                if ui.button("削除する").clicked() { app.confirm_pending_delete(); }
+                if ui.button("キャンセル").clicked() { app.cancel_pending_delete(); }
+            });
+        });
+    }
     ui.horizontal_wrapped(|ui| {
         if ui.button("開く").clicked() {
             app.open_dialog();
