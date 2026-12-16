@@ -45,12 +45,15 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
         Selection::AlignmentPoint { alignment_id, point_id } => {
             let Some(a) = resolve::alignment_by_id(&app.document.project, alignment_id).cloned() else { return; };
             let Some(mut p) = a.points.into_iter().find(|p| p.id == point_id) else { return; };
-            ui.add(egui::DragValue::new(&mut p.id).prefix("id ").speed(1.0));
-            ui.add(egui::DragValue::new(&mut p.x_m).prefix("x_m ").speed(0.1));
-            ui.add(egui::DragValue::new(&mut p.y_m).prefix("y_m ").speed(0.1));
-            ui.add(egui::DragValue::new(&mut p.radius_m).prefix("radius_m ").speed(1.0).range(0.0..=100000.0));
-            ui.add(egui::DragValue::new(&mut p.transition_length_m).prefix("transition_m ").speed(1.0).range(0.0..=100000.0));
-            if ui.button("適用").clicked() {
+            // 毎フレームcloneするため、変更はここで即時保存しないとDragValueの操作が蓄積されない。
+            let mut changed = false;
+            changed |= ui.add(egui::DragValue::new(&mut p.id).prefix("id ").speed(1.0)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut p.x_m).prefix("x_m ").speed(0.1)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut p.y_m).prefix("y_m ").speed(0.1)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut p.radius_m).prefix("radius_m ").speed(1.0).range(0.0..=100000.0)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut p.transition_length_m).prefix("transition_m ").speed(1.0).range(0.0..=100000.0)).changed();
+            ui.label("変更は即時反映されます");
+            if changed {
                 let new_id = p.id;
                 app.apply_edit(EditCommand::SetPoint { alignment_id, point_id, point: p });
                 if new_id != point_id {

@@ -371,6 +371,27 @@ mod tests {
     }
 
     #[test]
+    fn set_point_updates_radius_and_transition() {
+        let mut doc = sample_doc();
+        let mut point = doc.project.yard.as_ref().unwrap().alignments[0].points[0].clone();
+        point.radius_m = 80.0;
+        point.transition_length_m = 15.0;
+        apply(
+            &mut doc,
+            EditCommand::SetPoint {
+                alignment_id: 1,
+                point_id: 1,
+                point,
+            },
+        )
+        .unwrap();
+
+        let point = &doc.project.yard.as_ref().unwrap().alignments[0].points[0];
+        assert_eq!(point.radius_m, 80.0);
+        assert_eq!(point.transition_length_m, 15.0);
+    }
+
+    #[test]
     fn rename_node_updates_references() {
         let mut doc = sample_doc();
         let yard = doc.project.yard.as_ref().unwrap();
