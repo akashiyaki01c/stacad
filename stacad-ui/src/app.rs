@@ -38,6 +38,8 @@ pub struct StacadApp {
     pub pending_fit: Option<(f64, f64, f64, f64)>,
     pub dragging: Option<Selection>,
     pub pending_delete: Option<(Selection, usize)>,
+    pub pending_open: Option<PathBuf>,
+    pub route_edit_mode: bool,
 }
 
 impl Default for StacadApp {
@@ -56,6 +58,8 @@ impl Default for StacadApp {
             pending_fit: None,
             dragging: None,
             pending_delete: None,
+            pending_open: None,
+            route_edit_mode: false,
         };
         app.refresh_resolved();
         app.run_validation();
@@ -66,8 +70,23 @@ impl Default for StacadApp {
 impl StacadApp {
     pub fn open_dialog(&mut self) {
         if let Some(path) = rfd::FileDialog::new().add_filter("json", &["json"]).pick_file() {
+            if self.document.dirty {
+                self.pending_open = Some(path);
+                self.status = Some("未保存の変更があります。開く操作を確認してください".to_string());
+            } else {
+                self.open_path(path);
+            }
+        }
+    }
+
+    pub fn confirm_pending_open(&mut self) {
+        if let Some(path) = self.pending_open.take() {
             self.open_path(path);
         }
+    }
+
+    pub fn cancel_pending_open(&mut self) {
+        self.pending_open = None;
     }
 
     pub fn open_path(&mut self, path: PathBuf) {
@@ -202,6 +221,21 @@ impl StacadApp {
                 let pts = crate::domain::resolve::sample_segment_points_pub(b, seg);
                 let p = pts.first().copied()?;
                 Some(resolve::point_xy(p))
+            }
+            Selection::Edge { id } => {
+                let yard = self.document.project.yard.as_ref()?;
+                let e = yard.topology.edge(id)?;
+                let p1 = self.resolved.node_positions.get(&e.from_node).copied()?;
+                let p2 = self.resolved.node_positions.get(&e.to_node).copied()?;
+                let (x1, y1) = resolve::point_xy(p1);
+                let (x2, y2) = resolve::point_xy(p2);
+                Some(((x1 + x2) / 2.0, (y1 + y2) / 2.0))
+            }
+            Selection::Route { id } => {
+                let yard = self.document.project.yard.as_ref()?;
+                let r = yard.routes.iter().find(|r| r.id == id)?;
+                let first = r.path.first().copied()?;
+                self.selection_position(Selection::Edge { id: first })
             }
             _ => None,
         }
@@ -429,6 +463,18 @@ impl StacadApp {
             }
             _ => 0,
         }
+    }
+
+    pub fn append_edge_to_route(&mut self, route_id: u32, edge_id: u32) {
+        let Some(yard) = &self.document.project.yard else { return; };
+        let Some(mut route) = yard.routes.iter().find(|r| r.id == route_id).cloned() else { return; };
+        if route.path.last().copied() == Some(edge_id) {
+            return;
+        }
+        route.path.push(edge_id);
+        self.apply_edit(edit::EditCommand::SetRoute(route));
+        self.selection = Some(Selection::Route { id: route_id });
+        self.status = Some(format!("Route #{route_id} に Edge #{edge_id} を追加しました"));
     }
 
     pub fn snap(&self, v: f64) -> f64 {

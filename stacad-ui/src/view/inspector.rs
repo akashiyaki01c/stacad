@@ -168,9 +168,19 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 prev_to = Some(if prev_to == Some(e.from_node) { e.to_node } else { e.to_node });
             }
             ui.label(if ok { "path: 連続性チェックOK(簡易)" } else { "path: 連続性に問題があります" });
-            if ui.button("適用").clicked() {
-                app.apply_edit(EditCommand::SetRoute(r));
-            }
+            ui.horizontal(|ui| {
+                if ui.button("適用").clicked() {
+                    app.apply_edit(EditCommand::SetRoute(r.clone()));
+                }
+                if ui.button("末尾Edge削除").clicked() {
+                    r.path.pop();
+                    app.apply_edit(EditCommand::SetRoute(r.clone()));
+                }
+                if ui.button("pathクリア").clicked() {
+                    r.path.clear();
+                    app.apply_edit(EditCommand::SetRoute(r));
+                }
+            });
         }
     }
 }

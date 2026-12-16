@@ -12,6 +12,15 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             });
         });
     }
+    if let Some(path) = app.pending_open.clone() {
+        egui::Window::new("未保存の変更").collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+            ui.label(format!("未保存の変更があります。{} を開きますか？", path.display()));
+            ui.horizontal(|ui| {
+                if ui.button("開く").clicked() { app.confirm_pending_open(); }
+                if ui.button("キャンセル").clicked() { app.cancel_pending_open(); }
+            });
+        });
+    }
     ui.horizontal_wrapped(|ui| {
         if ui.button("開く").clicked() {
             app.open_dialog();
@@ -46,6 +55,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             ui.checkbox(&mut app.display.show_track_circuits, "軌道回路");
             ui.checkbox(&mut app.display.show_signals, "信号機");
             ui.checkbox(&mut app.display.show_labels, "ラベル");
+            ui.separator();
+            ui.checkbox(&mut app.route_edit_mode, "Route編集モード(Edgeクリックでpath追加)");
         });
         ui.separator();
         ui.label(app.document.title());

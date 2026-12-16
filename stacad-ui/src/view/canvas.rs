@@ -235,9 +235,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
     if response.clicked() {
         if let Some(pointer) = response.interact_pointer_pos() {
             if let Some(sel) = hit_test(app, rect, pointer) {
-                app.selection = Some(sel);
-            } else {
-                // keep selection
+                let mut handled = false;
+                if app.route_edit_mode {
+                    if let (Some(Selection::Route { id: route_id }), Selection::Edge { id: edge_id }) = (app.selection, sel) {
+                        app.append_edge_to_route(route_id, edge_id);
+                        handled = true;
+                    }
+                }
+                if !handled {
+                    app.selection = Some(sel);
+                }
             }
         }
     }
@@ -275,8 +282,30 @@ fn hit_test(app: &StacadApp, rect: egui::Rect, pointer: egui::Pos2) -> Option<Se
                 consider(pos.distance(pointer), Selection::Signal { id: s.id }, 8.0);
             }
         }
+        for e in &yard.topology.edges {
+            let p1 = app.resolved.node_positions.get(&e.from_node).copied();
+            let p2 = app.resolved.node_positions.get(&e.to_node).copied();
+            if let (Some(p1), Some(p2)) = (p1, p2) {
+                let a = app.viewport.world_point_to_screen(rect, p1);
+                let b = app.viewport.world_point_to_screen(rect, p2);
+                let dist = distance_to_segment(pointer, a, b);
+                consider(dist, Selection::Edge { id: e.id }, 6.0);
+            }
+        }
     }
     best.map(|(_, s)| s)
+}
+
+fn distance_to_segment(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
+    let ab = b - a;
+    let ap = p - a;
+    let ab_len2 = ab.x * ab.x + ab.y * ab.y;
+    if ab_len2 <= f32::EPSILON {
+        return ap.length();
+    }
+    let t = ((ap.x * ab.x + ap.y * ab.y) / ab_len2).clamp(0.0, 1.0);
+    let proj = a + ab * t;
+    (p - proj).length()
 }
 
 fn draw_grid(painter: &egui::Painter, rect: egui::Rect, app: &StacadApp) {
