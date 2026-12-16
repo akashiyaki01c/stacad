@@ -15,6 +15,13 @@ pub struct ValidationIssue {
     pub message: String,
     pub alignment_id: Option<u32>,
     pub point_id: Option<u32>,
+    pub node_id: Option<u32>,
+    pub edge_id: Option<u32>,
+    pub port_id: Option<u32>,
+    pub turnout_id: Option<u32>,
+    pub track_circuit_id: Option<u32>,
+    pub signal_id: Option<u32>,
+    pub route_id: Option<u32>,
 }
 
 impl ValidationIssue {
@@ -30,8 +37,23 @@ impl ValidationIssue {
             message: message.into(),
             alignment_id,
             point_id,
+            node_id: None,
+            edge_id: None,
+            port_id: None,
+            turnout_id: None,
+            track_circuit_id: None,
+            signal_id: None,
+            route_id: None,
         }
     }
+
+    fn with_node(mut self, id: u32) -> Self { self.node_id = Some(id); self }
+    fn with_edge(mut self, id: u32) -> Self { self.edge_id = Some(id); self }
+    fn with_port(mut self, id: u32) -> Self { self.port_id = Some(id); self }
+    fn with_turnout(mut self, id: u32) -> Self { self.turnout_id = Some(id); self }
+    fn with_track_circuit(mut self, id: u32) -> Self { self.track_circuit_id = Some(id); self }
+    fn with_signal(mut self, id: u32) -> Self { self.signal_id = Some(id); self }
+    fn with_route(mut self, id: u32) -> Self { self.route_id = Some(id); self }
 }
 
 pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
@@ -191,6 +213,13 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
             message: t.message,
             alignment_id: None,
             point_id: None,
+            node_id: t.node_id,
+            edge_id: t.edge_id,
+            port_id: t.port_id,
+            turnout_id: None,
+            track_circuit_id: None,
+            signal_id: None,
+            route_id: None,
         });
     }
 
@@ -277,7 +306,7 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                             ),
                             None,
                             None,
-                        )),
+                        ).with_turnout(to.id).with_port(p.id).with_node(node_id)),
                         _ => {}
                     }
                 }
@@ -296,7 +325,7 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                     ),
                     None,
                     None,
-                )),
+                ).with_track_circuit(tc.id).with_edge(r.edge_id)),
                 Some(e) => {
                     if r.from_m < -1e-6
                         || r.to_m > e.length_m() + 1e-6
@@ -314,7 +343,7 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                             ),
                             None,
                             None,
-                        ));
+                        ).with_track_circuit(tc.id).with_edge(r.edge_id));
                     }
                 }
             }
@@ -331,7 +360,7 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                 ),
                 None,
                 None,
-            )),
+            ).with_signal(sig.id).with_edge(sig.location.edge_id)),
             Some(e) => {
                 if sig.location.offset_m < -1e-6 || sig.location.offset_m > e.length_m() + 1e-6 {
                     issues.push(ValidationIssue::error(
@@ -345,7 +374,7 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
                         ),
                         None,
                         None,
-                    ));
+                    ).with_signal(sig.id).with_edge(sig.location.edge_id));
                 }
             }
         }
@@ -369,7 +398,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                 format!("duplicate route id {}", route.id),
                 None,
                 None,
-            ));
+            ).with_route(route.id));
         }
 
         if yard.signals.iter().all(|s| s.id != route.start_signal) {
@@ -381,7 +410,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                 ),
                 None,
                 None,
-            ));
+            ).with_route(route.id).with_signal(route.start_signal));
         }
 
         match route.end {
@@ -395,7 +424,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                         ),
                         None,
                         None,
-                    ));
+                    ).with_route(route.id).with_signal(signal_id));
                 }
             }
             RouteEnd::Boundary { boundary_id } => {
@@ -407,7 +436,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                     ),
                     None,
                     None,
-                ));
+                ).with_route(route.id));
             }
             RouteEnd::TrackEnd { node_id } => {
                 if yard.topology.node(node_id).is_none() {
@@ -416,7 +445,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                         format!("route {} references unknown end node {}", route.id, node_id),
                         None,
                         None,
-                    ));
+                    ).with_route(route.id).with_node(node_id));
                 }
             }
             RouteEnd::CarStop { .. } => {}
@@ -428,7 +457,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                 format!("route {} has empty path", route.id),
                 None,
                 None,
-            ));
+            ).with_route(route.id));
         }
 
         let edges: Vec<_> = route
@@ -442,7 +471,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                 format!("route {} references unknown edge", route.id),
                 None,
                 None,
-            ));
+            ).with_route(route.id));
         }
 
         for pair in edges.windows(2) {
@@ -461,7 +490,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                     ),
                     None,
                     None,
-                ));
+                ).with_route(route.id).with_edge(a.id));
             }
         }
 
@@ -476,7 +505,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                     ),
                     None,
                     None,
-                ));
+                ).with_route(route.id).with_turnout(tp.turnout_id));
             }
             if !seen_turnout.insert(tp.turnout_id) {
                 issues.push(ValidationIssue::error(
@@ -487,7 +516,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                     ),
                     None,
                     None,
-                ));
+                ).with_route(route.id).with_turnout(tp.turnout_id));
             }
         }
 
@@ -498,7 +527,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                     format!("route {} references unknown track circuit {}", route.id, tc),
                     None,
                     None,
-                ));
+                ).with_route(route.id).with_track_circuit(*tc));
             }
         }
 
@@ -511,7 +540,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                             format!("route {} conflicts with itself", route.id),
                             None,
                             None,
-                        ));
+                        ).with_route(route.id));
                     } else if yard.routes.iter().all(|r| r.id != *route_id) {
                         issues.push(ValidationIssue::error(
                             "E_ROUTE_CONFLICT_NOT_FOUND",
@@ -521,7 +550,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                             ),
                             None,
                             None,
-                        ));
+                        ).with_route(route.id));
                     }
                 }
                 RouteConflict::Turnout { turnout_id, .. } => {
@@ -534,7 +563,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                             ),
                             None,
                             None,
-                        ));
+                        ).with_route(route.id).with_turnout(*turnout_id));
                     }
                 }
             }
@@ -551,7 +580,7 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                         ),
                         None,
                         None,
-                    ));
+                    ).with_route(route.id).with_track_circuit(*tc));
                 }
             }
         }

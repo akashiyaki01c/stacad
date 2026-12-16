@@ -167,7 +167,16 @@ impl StacadApp {
                 target: match (i.alignment_id, i.point_id) {
                     (Some(alignment_id), Some(point_id)) => Some(Selection::AlignmentPoint { alignment_id, point_id }),
                     (Some(id), None) => Some(Selection::Alignment { id }),
-                    _ => infer_target_from_issue(&i.code, &i.message),
+                    _ => {
+                        if let Some(id) = i.node_id { Some(Selection::Node { id }) }
+                        else if let Some(id) = i.edge_id { Some(Selection::Edge { id }) }
+                        else if let Some(id) = i.port_id { Some(Selection::Port { id }) }
+                        else if let Some(id) = i.turnout_id { Some(Selection::Turnout { id }) }
+                        else if let Some(id) = i.track_circuit_id { Some(Selection::TrackCircuit { id }) }
+                        else if let Some(id) = i.signal_id { Some(Selection::Signal { id }) }
+                        else if let Some(id) = i.route_id { Some(Selection::Route { id }) }
+                        else { infer_target_from_issue(&i.code, &i.message) }
+                    }
                 },
                 code: i.code.to_string(),
                 severity: i.severity,
