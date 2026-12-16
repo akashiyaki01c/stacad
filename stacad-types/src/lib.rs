@@ -1,4 +1,5 @@
 pub mod alignment;
+pub mod boundary;
 pub mod ip;
 pub mod point;
 pub mod project;
