@@ -167,7 +167,7 @@ impl StacadApp {
                 target: match (i.alignment_id, i.point_id) {
                     (Some(alignment_id), Some(point_id)) => Some(Selection::AlignmentPoint { alignment_id, point_id }),
                     (Some(id), None) => Some(Selection::Alignment { id }),
-                    _ => None,
+                    _ => infer_target_from_issue(&i.code, &i.message),
                 },
                 code: i.code.to_string(),
                 severity: i.severity,
@@ -485,6 +485,31 @@ impl StacadApp {
     }
 }
 
+
+fn infer_target_from_issue(code: &str, message: &str) -> Option<Selection> {
+    let lower = message.to_lowercase();
+    let id = |key: &str| -> Option<u32> {
+        let idx = lower.find(key)?;
+        let rest = &lower[idx + key.len()..];
+        let digits: String = rest.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+        digits.parse().ok()
+    };
+    match code {
+        "E_TOPO_DUPLICATE_NODE" | "E_TOPO_MISSING_FROM_NODE" | "E_TOPO_MISSING_TO_NODE" | "E_TOPO_SAME_END_NODE" | "E_TURNOUT_PORT_NODE_NOT_FOUND" => id("node ").map(|id| Selection::Node { id }),
+        "E_TOPO_DUPLICATE_EDGE" | "E_TOPO_INVALID_LENGTH" => id("edge ").map(|id| Selection::Edge { id }),
+        "E_TOPO_DUPLICATE_PORT" | "E_TOPO_MISSING_PORT_NODE" => id("port ").map(|id| Selection::Port { id }),
+        "E_TURNOUT_ID_DUPLICATE" | "E_TURNOUT_NUMBER_INVALID" | "E_TURNOUT_BRANCH_RATIO_INVALID" | "E_TURNOUT_PORT_DUP_NODE" | "E_TURNOUT_PORT_MISMATCH" => id("turnout ").map(|id| Selection::Turnout { id }),
+        "E_SIGNAL_EDGE_NOT_FOUND" | "E_SIGNAL_OFFSET_OUT_OF_RANGE" => id("signal ").map(|id| Selection::Signal { id }),
+        "E_TC_EDGE_NOT_FOUND" => id("track circuit ").or_else(|| id("trackcircuit ")).map(|id| Selection::TrackCircuit { id }),
+        "E_ROUTE_SIGNAL_NOT_FOUND" | "E_ROUTE_EDGE_NOT_FOUND" | "E_ROUTE_EMPTY_PATH" => id("route ").map(|id| Selection::Route { id }),
+        _ => {
+            if let Some(id) = id("turnout ") { return Some(Selection::Turnout { id }); }
+            if let Some(id) = id("edge ") { return Some(Selection::Edge { id }); }
+            if let Some(id) = id("node ") { return Some(Selection::Node { id }); }
+            None
+        }
+    }
+}
 impl eframe::App for StacadApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
