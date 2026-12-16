@@ -207,6 +207,18 @@ fn sample_yard_json_validates() {
 }
 
 #[test]
+fn turnout_boundary_angle_mismatch_is_reported() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/station-yard.json");
+    let json = std::fs::read_to_string(path).unwrap();
+    let project: stacad_types::project::AlignmentProject = serde_json::from_str(&json).unwrap();
+    let mut yard = project.yard.unwrap();
+    // 1本目の線形のIPをずらして、分岐器境界の接線角を不整合にする
+    yard.alignments[0].points[0].y_m = -50.0;
+    let issues = validate_station_yard(&yard);
+    assert!(issues.iter().any(|i| i.code == "E_TURNOUT_ALIGNMENT_ANGLE_MISMATCH"));
+}
+
+#[test]
 fn detects_empty_route_path() {
     use stacad_types::route::{Route, RouteEnd};
 

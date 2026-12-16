@@ -186,13 +186,17 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
     let mut issues = validate_alignments(&yard.alignments);
 
     // 始点・終点を topology / 分岐器から導出した上で幾何を検証する
-    if let Err(e) = yard.built_alignments() {
+    let built = yard.built_alignments();
+    if let Err(e) = &built {
         issues.push(ValidationIssue::error(
             "E_ALIGNMENT_GEOMETRY_INVALID",
             e.to_string(),
             None,
             None,
         ));
+    }
+    if let Ok(built) = &built {
+        issues.extend(validate_turnout_boundary_angles(yard, built));
     }
 
     for t in yard.topology.validate() {
@@ -385,6 +389,71 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
     issues
 }
 
+
+fn validate_turnout_boundary_angles(
+    yard: &crate::station_yard::StationYard,
+    built: &[crate::alignment::BuiltAlignment],
+) -> Vec<ValidationIssue> {
+    use std::f64::consts::PI;
+    let mut issues = Vec::new();
+    let tol = 1e-3; // rad (~0.057deg)
+
+    let normalize = |mut a: f64| {
+        while a > PI { a -= 2.0 * PI; }
+        while a <= -PI { a += 2.0 * PI; }
+        a.abs()
+    };
+    let angle_diff = |a: f64, b: f64| {
+        let d = normalize(a - b);
+        d.min((PI - d).abs()) // 方向反転も許容して最小差を取る
+    };
+
+    for turnout in &yard.turnouts {
+        let Some(ports) = &turnout.ports else { continue; };
+        let g = turnout.geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
+        let checks = [
+            ("common", ports.common, g.common, turnout.angle),
+            ("normal", ports.normal, g.normal, turnout.angle),
+            ("reverse", ports.reverse, g.reverse, turnout.angle + g.branch_delta_rad),
+        ];
+
+        for (port_name, node_id, _pos, expected) in checks {
+            // このnodeに接続し、alignmentを持つedgeを探す
+            for edge in &yard.topology.edges {
+                let Some(alignment_id) = edge.alignment_id else { continue; };
+                let (is_start, is_end, at_node) = if edge.from_node == node_id {
+                    (true, false, edge.start_kp_m)
+                } else if edge.to_node == node_id {
+                    (false, true, edge.end_kp_m)
+                } else {
+                    continue;
+                };
+                let _ = (is_start, is_end);
+                let Some(b) = built.iter().find(|x| x.alignment_id == alignment_id) else { continue; };
+                let Ok(tan) = b.tangent_at(at_node) else { continue; };
+                let actual = tan.y.atan2(tan.x);
+                let d = angle_diff(actual, expected);
+                if d > tol {
+                    issues.push(
+                        ValidationIssue::error(
+                            "E_TURNOUT_ALIGNMENT_ANGLE_MISMATCH",
+                            format!(
+                                "turnout {} port '{}' (node {}) alignment {} tangent differs by {:.6} rad at edge {}",
+                                turnout.id, port_name, node_id, alignment_id, d, edge.id
+                            ),
+                            Some(alignment_id),
+                            None,
+                        )
+                        .with_turnout(turnout.id)
+                        .with_node(node_id)
+                        .with_edge(edge.id),
+                    );
+                }
+            }
+        }
+    }
+    issues
+}
 pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<ValidationIssue> {
     use crate::route::{RouteConflict, RouteEnd};
 
