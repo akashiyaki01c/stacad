@@ -176,7 +176,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     painter.text(pos + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, format!("IP{} ({:.1},{:.1})", p.id, p.x_m, p.y_m), egui::FontId::proportional(10.0), color);
                 }
             }
-            // START/END label from built
+            // START/END and curve markers from built
             if let Some(Ok(built)) = app.resolved.built_alignments.iter().find(|(id, _)| *id == a.id).map(|(_, b)| b) {
                 if let (Some(first), Some(last)) = (built.segments.first(), built.segments.last()) {
                     let spts = sample_segment_points(built, first);
@@ -189,6 +189,40 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                                 painter.text(pos + egui::vec2(4.0, -6.0), egui::Align2::LEFT_BOTTOM, label, egui::FontId::proportional(10.0), color);
                             }
                         }
+                    }
+                }
+
+                // BC/EC (円曲線) / TS/CS/CE/SP (緩和曲線) - exportの表記に合わせる
+                for seg in &built.segments {
+                    match seg {
+                        AlignmentSegment::Arc { ip_id, bc, ec, .. } => {
+                            for (label, p, c) in [("BC", *bc, egui::Color32::from_rgb(0, 0, 200)), ("EC", *ec, egui::Color32::from_rgb(0, 0, 200))] {
+                                let pos = app.viewport.world_point_to_screen(rect, p);
+                                painter.circle_filled(pos, 2.5_f32, c);
+                                if app.display.show_labels {
+                                    painter.text(pos + egui::vec2(3.0, -3.0), egui::Align2::LEFT_BOTTOM, format!("{label}{ip_id}"), egui::FontId::proportional(9.0), c);
+                                }
+                            }
+                        }
+                        AlignmentSegment::Transition(t) => {
+                            let (s_name, e_name) = if t.decreasing {
+                                // 円弧側 -> 直線側 (出口緩和曲線): CE -> SP
+                                ("CE", "SP")
+                            } else {
+                                // 直線側 -> 円弧側 (入口緩和曲線): TS -> CS
+                                ("TS", "CS")
+                            };
+                            let c = egui::Color32::from_rgb(0, 140, 120);
+                            let s_pos = app.viewport.world_point_to_screen(rect, t.start);
+                            let e_pos = app.viewport.world_point_to_screen(rect, t.end);
+                            painter.circle_filled(s_pos, 2.5_f32, c);
+                            painter.circle_filled(e_pos, 2.5_f32, c);
+                            if app.display.show_labels {
+                                painter.text(s_pos + egui::vec2(3.0, -3.0), egui::Align2::LEFT_BOTTOM, format!("{s_name}{}", t.ip_id), egui::FontId::proportional(9.0), c);
+                                painter.text(e_pos + egui::vec2(3.0, 3.0), egui::Align2::LEFT_TOP, format!("{e_name}{}", t.ip_id), egui::FontId::proportional(9.0), c);
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
