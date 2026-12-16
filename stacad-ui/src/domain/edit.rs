@@ -3,7 +3,7 @@ use stacad_types::point::Point2;
 use stacad_types::route::Route;
 use stacad_types::signal::Signal;
 use stacad_types::station_yard::StationYard;
-use stacad_types::topology::{Edge, Node};
+use stacad_types::topology::{Edge, Node, Port};
 use stacad_types::track_circuit::TrackCircuit;
 use stacad_types::turnout::Turnout;
 use uom::si::f64::Length;
@@ -47,6 +47,10 @@ pub enum EditCommand {
     AddRoute(Route),
     RemoveRoute { id: u32 },
     SetRoute(Route),
+
+    AddPort(Port),
+    RemovePort { id: u32 },
+    SetPort(Port),
 }
 
 pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> {
@@ -129,6 +133,13 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetRoute(route) => {
             let r = yard_mut(doc)?.routes.iter_mut().find(|r| r.id == route.id).ok_or("route not found")?;
             *r = route;
+        }
+
+        EditCommand::AddPort(port) => yard_mut(doc)?.topology.ports.push(port),
+        EditCommand::RemovePort { id } => yard_mut(doc)?.topology.ports.retain(|p| p.id != id),
+        EditCommand::SetPort(port) => {
+            let p = yard_mut(doc)?.topology.ports.iter_mut().find(|p| p.id == port.id).ok_or("port not found")?;
+            *p = port;
         }
     }
     doc.mark_dirty();
