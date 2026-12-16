@@ -1,4 +1,10 @@
 use eframe::egui;
+use stacad_types::route::{RouteConflict, RouteEnd, RouteKind, TurnoutPosition, TurnoutSide};
+use stacad_types::signal::SignalAspect;
+use stacad_types::signal::SignalKind;
+use stacad_types::topology::{NodeKind, PortOwnerKind};
+use stacad_types::track_circuit::TrackCircuitKind;
+use stacad_types::turnout::TurnoutPorts;
 
 use crate::app::StacadApp;
 use crate::domain::edit::EditCommand;
@@ -18,30 +24,56 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
     match sel {
         Selection::Alignment { id } => {
             let Some(mut a) = resolve::alignment_by_id(&app.document.project, id).cloned() else { return; };
+            let mut alignment_id = a.id;
             let mut name = a.name.clone().unwrap_or_default();
+            ui.add(egui::DragValue::new(&mut alignment_id).prefix("id ").speed(1.0));
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
             ui.add(egui::DragValue::new(&mut a.start_kp_m).prefix("start_kp_m ").speed(0.1));
+            if let Some(Ok(built)) = app.resolved.built_alignments.iter().find(|(id, _)| *id == a.id).map(|(_, b)| b) {
+                ui.label(format!("total_length: {:.3} m", built.total_length_m));
+            }
+            ui.label(format!("points: {}", a.points.len()));
             if ui.button("適用").clicked() {
                 app.apply_edit(EditCommand::SetAlignmentName { id, name: if name.is_empty() { None } else { Some(name) } });
                 app.apply_edit(EditCommand::SetAlignmentStartKp { id, start_kp_m: a.start_kp_m });
+                app.apply_edit(EditCommand::SetAlignmentId { id, alignment_id });
+                if alignment_id != id {
+                    app.selection = Some(Selection::Alignment { id: alignment_id });
+                }
             }
-            ui.label(format!("points: {}", a.points.len()));
         }
         Selection::AlignmentPoint { alignment_id, point_id } => {
             let Some(a) = resolve::alignment_by_id(&app.document.project, alignment_id).cloned() else { return; };
             let Some(mut p) = a.points.into_iter().find(|p| p.id == point_id) else { return; };
+            ui.add(egui::DragValue::new(&mut p.id).prefix("id ").speed(1.0));
             ui.add(egui::DragValue::new(&mut p.x_m).prefix("x_m ").speed(0.1));
             ui.add(egui::DragValue::new(&mut p.y_m).prefix("y_m ").speed(0.1));
             ui.add(egui::DragValue::new(&mut p.radius_m).prefix("radius_m ").speed(1.0).range(0.0..=100000.0));
             ui.add(egui::DragValue::new(&mut p.transition_length_m).prefix("transition_m ").speed(1.0).range(0.0..=100000.0));
             if ui.button("適用").clicked() {
-                app.apply_edit(EditCommand::SetPoint { alignment_id, point: p });
+                let new_id = p.id;
+                app.apply_edit(EditCommand::SetPoint { alignment_id, point_id, point: p });
+                if new_id != point_id {
+                    app.selection = Some(Selection::AlignmentPoint { alignment_id, point_id: new_id });
+                }
             }
         }
         Selection::Node { id } => {
             let Some(yard) = &app.document.project.yard else { return; };
             let Some(mut n) = yard.topology.nodes.iter().find(|n| n.id == id).cloned() else { return; };
             let mut name = n.name.clone().unwrap_or_default();
+            ui.add(egui::DragValue::new(&mut n.id).prefix("id ").speed(1.0));
+            ui.horizontal(|ui| {
+                ui.label("kind");
+                egui::ComboBox::from_id_salt("node_kind")
+                    .selected_text(format!("{:?}", n.kind))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut n.kind, NodeKind::Endpoint, "Endpoint");
+                        ui.selectable_value(&mut n.kind, NodeKind::Junction, "Junction");
+                        ui.selectable_value(&mut n.kind, NodeKind::Boundary, "Boundary");
+                        ui.selectable_value(&mut n.kind, NodeKind::Virtual, "Virtual");
+                    });
+            });
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
             let mut x = n.position.map(|p| p.x.get::<uom::si::length::meter>()).unwrap_or(0.0);
             let mut y = n.position.map(|p| p.y.get::<uom::si::length::meter>()).unwrap_or(0.0);
@@ -50,17 +82,22 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1));
             ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1));
             if ui.button("適用").clicked() {
+                let new_id = n.id;
                 n.name = if name.is_empty() { None } else { Some(name) };
                 n.position = if has_pos {
                     Some(stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(x), uom::si::f64::Length::new::<uom::si::length::meter>(y)))
                 } else { None };
-                app.apply_edit(EditCommand::SetNode(n));
+                app.apply_edit(EditCommand::SetNode { id, node: n });
+                if new_id != id {
+                    app.selection = Some(Selection::Node { id: new_id });
+                }
             }
         }
         Selection::Edge { id } => {
             let Some(yard) = &app.document.project.yard else { return; };
             let Some(mut e) = yard.topology.edges.iter().find(|e| e.id == id).cloned() else { return; };
             let mut name = e.name.clone().unwrap_or_default();
+            ui.add(egui::DragValue::new(&mut e.id).prefix("id ").speed(1.0));
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
             ui.add(egui::DragValue::new(&mut e.from_node).prefix("from_node ").speed(1.0));
             ui.add(egui::DragValue::new(&mut e.to_node).prefix("to_node ").speed(1.0));
@@ -68,10 +105,46 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             ui.add(egui::DragValue::new(&mut align).prefix("alignment_id(0=none) ").speed(1.0));
             ui.add(egui::DragValue::new(&mut e.start_kp_m).prefix("start_kp_m ").speed(0.1));
             ui.add(egui::DragValue::new(&mut e.end_kp_m).prefix("end_kp_m ").speed(0.1));
+            let mut has_length = e.length_m.is_some();
+            let mut length = e.length_m.unwrap_or((e.end_kp_m - e.start_kp_m).abs());
+            ui.checkbox(&mut has_length, "length_m (未指定なら kp差)");
+            ui.add(egui::DragValue::new(&mut length).prefix("length_m ").speed(0.1));
             if ui.button("適用").clicked() {
+                let new_id = e.id;
                 e.name = if name.is_empty() { None } else { Some(name) };
                 e.alignment_id = if align == 0 { None } else { Some(align) };
-                app.apply_edit(EditCommand::SetEdge(e));
+                e.length_m = if has_length { Some(length) } else { None };
+                app.apply_edit(EditCommand::SetEdge { id, edge: e });
+                if new_id != id {
+                    app.selection = Some(Selection::Edge { id: new_id });
+                }
+            }
+        }
+        Selection::Port { id } => {
+            let Some(yard) = &app.document.project.yard else { return; };
+            let Some(mut p) = yard.topology.ports.iter().find(|p| p.id == id).cloned() else { return; };
+            ui.add(egui::DragValue::new(&mut p.id).prefix("id ").speed(1.0));
+            ui.horizontal(|ui| {
+                ui.label("owner");
+                egui::ComboBox::from_id_salt("port_owner_kind")
+                    .selected_text(format!("{:?}", p.owner_kind))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut p.owner_kind, PortOwnerKind::Turnout, "Turnout");
+                        ui.selectable_value(&mut p.owner_kind, PortOwnerKind::Signal, "Signal");
+                        ui.selectable_value(&mut p.owner_kind, PortOwnerKind::TrackCircuit, "TrackCircuit");
+                        ui.selectable_value(&mut p.owner_kind, PortOwnerKind::Boundary, "Boundary");
+                        ui.selectable_value(&mut p.owner_kind, PortOwnerKind::Other, "Other");
+                    });
+            });
+            ui.add(egui::DragValue::new(&mut p.owner_id).prefix("owner_id ").speed(1.0));
+            ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut p.name); });
+            ui.add(egui::DragValue::new(&mut p.node_id).prefix("node_id ").speed(1.0));
+            if ui.button("適用").clicked() {
+                let new_id = p.id;
+                app.apply_edit(EditCommand::SetPort { id, port: p });
+                if new_id != id {
+                    app.selection = Some(Selection::Port { id: new_id });
+                }
             }
         }
         Selection::Turnout { id } => {
@@ -79,6 +152,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let Some(mut t) = yard.turnouts.iter().find(|t| t.id == id).cloned() else { return; };
             let mut x = t.position.x.get::<uom::si::length::meter>();
             let mut y = t.position.y.get::<uom::si::length::meter>();
+            let mut common = t.ports.as_ref().map(|p| p.common).unwrap_or(0);
+            let mut normal = t.ports.as_ref().map(|p| p.normal).unwrap_or(0);
+            let mut reverse = t.ports.as_ref().map(|p| p.reverse).unwrap_or(0);
+            let mut has_ports = t.ports.is_some();
+            ui.add(egui::DragValue::new(&mut t.id).prefix("id ").speed(1.0));
             ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1));
             ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1));
             ui.add(egui::DragValue::new(&mut t.angle).prefix("angle_rad ").speed(0.01));
@@ -87,17 +165,42 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             ui.add(egui::DragValue::new(&mut t.branch_ratio).prefix("branch_ratio ").speed(0.01));
             let mut side = t.branch_side.unwrap_or(1.0);
             ui.add(egui::DragValue::new(&mut side).prefix("branch_side ").speed(1.0));
+            ui.checkbox(&mut has_ports, "ports (topology.port と同期)");
+            if has_ports {
+                ui.add(egui::DragValue::new(&mut common).prefix("ports.common node ").speed(1.0));
+                ui.add(egui::DragValue::new(&mut normal).prefix("ports.normal node ").speed(1.0));
+                ui.add(egui::DragValue::new(&mut reverse).prefix("ports.reverse node ").speed(1.0));
+            }
             if ui.button("適用").clicked() {
+                let new_id = t.id;
                 t.position = stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(x), uom::si::f64::Length::new::<uom::si::length::meter>(y));
                 t.branch_side = Some(side);
-                app.apply_edit(EditCommand::SetTurnout(t));
+                t.ports = if has_ports {
+                    Some(TurnoutPorts { common, normal, reverse })
+                } else { None };
+                app.apply_edit(EditCommand::SetTurnout { id, turnout: t });
+                if new_id != id {
+                    app.selection = Some(Selection::Turnout { id: new_id });
+                }
             }
         }
         Selection::TrackCircuit { id } => {
             let Some(yard) = &app.document.project.yard else { return; };
             let Some(mut tc) = yard.track_circuits.iter().find(|t| t.id == id).cloned() else { return; };
             let mut name = tc.name.clone().unwrap_or_default();
+            ui.add(egui::DragValue::new(&mut tc.id).prefix("id ").speed(1.0));
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            ui.horizontal(|ui| {
+                ui.label("kind");
+                egui::ComboBox::from_id_salt("tc_kind")
+                    .selected_text(format!("{:?}", tc.kind))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut tc.kind, TrackCircuitKind::Berth, "Berth");
+                        ui.selectable_value(&mut tc.kind, TrackCircuitKind::Approach, "Approach");
+                        ui.selectable_value(&mut tc.kind, TrackCircuitKind::Block, "Block");
+                        ui.selectable_value(&mut tc.kind, TrackCircuitKind::Other, "Other");
+                    });
+            });
             ui.label("ranges (edge_id, from_m, to_m)");
             let mut remove = None;
             for (i, r) in tc.ranges.iter_mut().enumerate() {
@@ -114,15 +217,34 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 tc.ranges.push(stacad_types::track_circuit::TrackRange { edge_id, from_m: 0.0, to_m: 10.0 });
             }
             if ui.button("適用").clicked() {
+                let new_id = tc.id;
                 tc.name = if name.is_empty() { None } else { Some(name) };
-                app.apply_edit(EditCommand::SetTrackCircuit(tc));
+                app.apply_edit(EditCommand::SetTrackCircuit { id, tc });
+                if new_id != id {
+                    app.selection = Some(Selection::TrackCircuit { id: new_id });
+                }
             }
         }
         Selection::Signal { id } => {
             let Some(yard) = &app.document.project.yard else { return; };
             let Some(mut s) = yard.signals.iter().find(|s| s.id == id).cloned() else { return; };
             let mut name = s.name.clone().unwrap_or_default();
+            let mut aspects_text = format_aspects(&s.aspects);
+            ui.add(egui::DragValue::new(&mut s.id).prefix("id ").speed(1.0));
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut name); });
+            ui.horizontal(|ui| {
+                ui.label("kind");
+                egui::ComboBox::from_id_salt("signal_kind")
+                    .selected_text(format!("{:?}", s.kind))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut s.kind, SignalKind::Home, "Home");
+                        ui.selectable_value(&mut s.kind, SignalKind::Departure, "Departure");
+                        ui.selectable_value(&mut s.kind, SignalKind::Shunting, "Shunting");
+                        ui.selectable_value(&mut s.kind, SignalKind::Block, "Block");
+                        ui.selectable_value(&mut s.kind, SignalKind::Distant, "Distant");
+                        ui.selectable_value(&mut s.kind, SignalKind::Repeater, "Repeater");
+                    });
+            });
             ui.add(egui::DragValue::new(&mut s.location.edge_id).prefix("edge_id ").speed(1.0));
             ui.add(egui::DragValue::new(&mut s.location.offset_m).prefix("offset_m ").speed(0.1));
             ui.horizontal(|ui| {
@@ -130,57 +252,244 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 ui.selectable_value(&mut s.direction, stacad_types::signal::Direction::Forward, "Forward");
                 ui.selectable_value(&mut s.direction, stacad_types::signal::Direction::Reverse, "Reverse");
             });
+            ui.horizontal(|ui| {
+                ui.label("aspects");
+                ui.text_edit_singleline(&mut aspects_text);
+            });
+            ui.label("aspect: G,YG,Y,YY,R または任意文字列");
             if ui.button("適用").clicked() {
+                let new_id = s.id;
                 s.name = if name.is_empty() { None } else { Some(name) };
-                app.apply_edit(EditCommand::SetSignal(s));
-            }
-        }
-        Selection::Port { id } => {
-            if let Some(yard) = &app.document.project.yard {
-                if let Some(p) = yard.topology.ports.iter().find(|p| p.id == id) {
-                    ui.label(format!("owner: {:?} #{}", p.owner_kind, p.owner_id));
-                    ui.label(format!("name: {}", p.name));
-                    ui.label(format!("node_id: {}", p.node_id));
+                s.aspects = parse_aspects(&aspects_text);
+                app.apply_edit(EditCommand::SetSignal { id, signal: s });
+                if new_id != id {
+                    app.selection = Some(Selection::Signal { id: new_id });
                 }
             }
         }
         Selection::Route { id } => {
             let Some(yard) = &app.document.project.yard else { return; };
             let Some(mut r) = yard.routes.iter().find(|r| r.id == id).cloned() else { return; };
+            ui.add(egui::DragValue::new(&mut r.id).prefix("id ").speed(1.0));
             ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(&mut r.name); });
+            ui.horizontal(|ui| {
+                ui.label("kind");
+                egui::ComboBox::from_id_salt("route_kind")
+                    .selected_text(format!("{:?}", r.kind))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut r.kind, RouteKind::Home, "Home");
+                        ui.selectable_value(&mut r.kind, RouteKind::Departure, "Departure");
+                        ui.selectable_value(&mut r.kind, RouteKind::Shunting, "Shunting");
+                        ui.selectable_value(&mut r.kind, RouteKind::Other, "Other");
+                    });
+            });
             ui.add(egui::DragValue::new(&mut r.start_signal).prefix("start_signal ").speed(1.0));
+            route_end_ui(ui, &mut r.end);
+
             ui.label("path edge ids (comma separated)");
-            let mut path_text = r.path.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",");
+            let mut path_text = format_ids(&r.path);
             if ui.text_edit_singleline(&mut path_text).changed() {
-                r.path = path_text
-                    .split(',')
-                    .filter_map(|s| s.trim().parse::<u32>().ok())
-                    .collect();
+                r.path = parse_ids(&path_text);
             }
-            // quick continuity check
-            let mut prev_to = None;
-            let mut ok = true;
-            for edge_id in &r.path {
-                let Some(e) = yard.topology.edge(*edge_id) else { ok = false; break; };
-                if let Some(prev) = prev_to {
-                    if prev != e.from_node && prev != e.to_node { ok = false; break; }
+            ui.label(if route_path_ok(yard, &r.path) { "path: 連続性チェックOK(簡易)" } else { "path: 連続性に問題があります" });
+
+            ui.separator();
+            ui.label("turnout_positions");
+            let mut remove_tp = None;
+            for (i, tp) in r.turnout_positions.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut tp.turnout_id).prefix("turnout ").speed(1.0));
+                    ui.selectable_value(&mut tp.position, TurnoutSide::Normal, "Normal");
+                    ui.selectable_value(&mut tp.position, TurnoutSide::Reverse, "Reverse");
+                    if ui.button("x").clicked() { remove_tp = Some(i); }
+                });
+            }
+            if let Some(i) = remove_tp { r.turnout_positions.remove(i); }
+            if ui.button("turnout_position追加").clicked() {
+                r.turnout_positions.push(TurnoutPosition { turnout_id: 0, position: TurnoutSide::Normal });
+            }
+
+            ui.separator();
+            ui.label("signal_controls (track circuit ids)");
+            let mut controls_text = format_ids(&r.signal_controls);
+            if ui.text_edit_singleline(&mut controls_text).changed() {
+                r.signal_controls = parse_ids(&controls_text);
+            }
+
+            ui.separator();
+            ui.label("conflicts");
+            let mut remove_conflict = None;
+            for (i, c) in r.conflicts.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    match c {
+                        RouteConflict::Route { route_id } => {
+                            ui.label("route");
+                            ui.add(egui::DragValue::new(route_id).speed(1.0));
+                        }
+                        RouteConflict::Turnout { turnout_id, position } => {
+                            ui.label("turnout");
+                            ui.add(egui::DragValue::new(turnout_id).speed(1.0));
+                            ui.selectable_value(position, TurnoutSide::Normal, "Normal");
+                            ui.selectable_value(position, TurnoutSide::Reverse, "Reverse");
+                        }
+                    }
+                    if ui.button("x").clicked() { remove_conflict = Some(i); }
+                });
+            }
+            if let Some(i) = remove_conflict { r.conflicts.remove(i); }
+            ui.horizontal(|ui| {
+                if ui.button("route conflict追加").clicked() {
+                    r.conflicts.push(RouteConflict::Route { route_id: 0 });
                 }
-                prev_to = Some(if prev_to == Some(e.from_node) { e.to_node } else { e.to_node });
+                if ui.button("turnout conflict追加").clicked() {
+                    r.conflicts.push(RouteConflict::Turnout { turnout_id: 0, position: TurnoutSide::Normal });
+                }
+            });
+
+            ui.separator();
+            let mut has_lock = r.approach_lock.is_some();
+            let mut lock_text = format_ids(&r.approach_lock.as_ref().map(|l| l.track_circuits.clone()).unwrap_or_default());
+            ui.checkbox(&mut has_lock, "approach_lock");
+            if has_lock && ui.text_edit_singleline(&mut lock_text).changed() {
+                r.approach_lock = Some(stacad_types::route::ApproachLock { track_circuits: parse_ids(&lock_text) });
             }
-            ui.label(if ok { "path: 連続性チェックOK(簡易)" } else { "path: 連続性に問題があります" });
+            if !has_lock { r.approach_lock = None; }
+
+            ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("適用").clicked() {
-                    app.apply_edit(EditCommand::SetRoute(r.clone()));
+                    let new_id = r.id;
+                    app.apply_edit(EditCommand::SetRoute { id, route: r.clone() });
+                    if new_id != id {
+                        app.selection = Some(Selection::Route { id: new_id });
+                    }
                 }
                 if ui.button("末尾Edge削除").clicked() {
                     r.path.pop();
-                    app.apply_edit(EditCommand::SetRoute(r.clone()));
+                    app.apply_edit(EditCommand::SetRoute { id, route: r.clone() });
                 }
                 if ui.button("pathクリア").clicked() {
                     r.path.clear();
-                    app.apply_edit(EditCommand::SetRoute(r));
+                    app.apply_edit(EditCommand::SetRoute { id, route: r });
                 }
             });
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RouteEndKind {
+    Signal,
+    Boundary,
+    TrackEnd,
+    CarStop,
+}
+
+fn route_end_kind(end: &RouteEnd) -> RouteEndKind {
+    match end {
+        RouteEnd::Signal { .. } => RouteEndKind::Signal,
+        RouteEnd::Boundary { .. } => RouteEndKind::Boundary,
+        RouteEnd::TrackEnd { .. } => RouteEndKind::TrackEnd,
+        RouteEnd::CarStop { .. } => RouteEndKind::CarStop,
+    }
+}
+
+fn route_end_with_kind(end: &RouteEnd, kind: RouteEndKind) -> RouteEnd {
+    match kind {
+        RouteEndKind::Signal => RouteEnd::Signal {
+            signal_id: match end { RouteEnd::Signal { signal_id } => *signal_id, _ => 0 },
+        },
+        RouteEndKind::Boundary => RouteEnd::Boundary {
+            boundary_id: match end { RouteEnd::Boundary { boundary_id } => *boundary_id, _ => 0 },
+        },
+        RouteEndKind::TrackEnd => RouteEnd::TrackEnd {
+            node_id: match end { RouteEnd::TrackEnd { node_id } => *node_id, _ => 0 },
+        },
+        RouteEndKind::CarStop => RouteEnd::CarStop {
+            name: match end { RouteEnd::CarStop { name } => name.clone(), _ => String::new() },
+        },
+    }
+}
+
+fn route_end_ui(ui: &mut egui::Ui, end: &mut RouteEnd) {
+    let mut kind = route_end_kind(end);
+    ui.horizontal(|ui| {
+        ui.label("end");
+        egui::ComboBox::from_id_salt("route_end_kind")
+            .selected_text(match kind {
+                RouteEndKind::Signal => "Signal",
+                RouteEndKind::Boundary => "Boundary",
+                RouteEndKind::TrackEnd => "TrackEnd",
+                RouteEndKind::CarStop => "CarStop",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut kind, RouteEndKind::Signal, "Signal");
+                ui.selectable_value(&mut kind, RouteEndKind::Boundary, "Boundary");
+                ui.selectable_value(&mut kind, RouteEndKind::TrackEnd, "TrackEnd");
+                ui.selectable_value(&mut kind, RouteEndKind::CarStop, "CarStop");
+            });
+    });
+    if kind != route_end_kind(end) {
+        *end = route_end_with_kind(end, kind);
+    }
+    match end {
+        RouteEnd::Signal { signal_id } => { ui.add(egui::DragValue::new(signal_id).prefix("end signal ").speed(1.0)); }
+        RouteEnd::Boundary { boundary_id } => { ui.add(egui::DragValue::new(boundary_id).prefix("boundary ").speed(1.0)); }
+        RouteEnd::TrackEnd { node_id } => { ui.add(egui::DragValue::new(node_id).prefix("node ").speed(1.0)); }
+        RouteEnd::CarStop { name } => { ui.horizontal(|ui| { ui.label("name"); ui.text_edit_singleline(name); }); }
+    }
+}
+
+fn route_path_ok(yard: &stacad_types::station_yard::StationYard, path: &[u32]) -> bool {
+    let mut prev_to = None;
+    for edge_id in path {
+        let Some(e) = yard.topology.edge(*edge_id) else { return false; };
+        if let Some(prev) = prev_to {
+            if prev != e.from_node && prev != e.to_node { return false; }
+        }
+        prev_to = Some(e.to_node);
+    }
+    true
+}
+
+fn format_ids(ids: &[u32]) -> String {
+    ids.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",")
+}
+
+fn parse_ids(text: &str) -> Vec<u32> {
+    text.split(',')
+        .filter_map(|s| s.trim().parse::<u32>().ok())
+        .collect()
+}
+
+fn format_aspects(aspects: &[SignalAspect]) -> String {
+    aspects
+        .iter()
+        .map(|a| match a {
+            SignalAspect::G => "G".to_string(),
+            SignalAspect::YG => "YG".to_string(),
+            SignalAspect::Y => "Y".to_string(),
+            SignalAspect::YY => "YY".to_string(),
+            SignalAspect::R => "R".to_string(),
+            SignalAspect::Other(s) => s.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_aspects(text: &str) -> Vec<SignalAspect> {
+    text.split(',')
+        .filter_map(|s| {
+            let s = s.trim();
+            if s.is_empty() { return None; }
+            Some(match s {
+                "G" => SignalAspect::G,
+                "YG" => SignalAspect::YG,
+                "Y" => SignalAspect::Y,
+                "YY" => SignalAspect::YY,
+                "R" => SignalAspect::R,
+                other => SignalAspect::Other(other.to_string()),
+            })
+        })
+        .collect()
 }

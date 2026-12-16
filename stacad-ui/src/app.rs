@@ -520,7 +520,7 @@ impl StacadApp {
             return;
         }
         route.path.push(edge_id);
-        self.apply_edit(edit::EditCommand::SetRoute(route));
+        self.apply_edit(edit::EditCommand::SetRoute { id: route.id, route });
         self.selection = Some(Selection::Route { id: route_id });
         self.status = Some(format!("Route #{route_id} に Edge #{edge_id} を追加しました"));
     }
