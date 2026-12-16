@@ -354,7 +354,7 @@ fn render_svg(
 
         for seg in &ba.segments {
             if let AlignmentSegment::Arc { ip_id, bc, ec, .. } = seg {
-                for (label, p) in [("BC", bc), ("EC", ec)] {
+                for (label, p) in [("BCC", bc), ("ECC", ec)] {
                     let (u, v) = to_canvas_m(*p, canvas);
                     writeln!(s, "<circle cx=\"{u}\" cy=\"{v}\" r=\"1.2\" fill=\"#00f\"/>").unwrap();
                     writeln!(
@@ -371,9 +371,9 @@ fn render_svg(
 
             if let AlignmentSegment::Transition(t) = seg {
                 let labels = if t.decreasing {
-                    [("CE", t.start), ("SP", t.end)]
+                    [("ECC", t.start), ("ETC", t.end)]
                 } else {
-                    [("TS", t.start), ("CS", t.end)]
+                    [("BTC", t.start), ("BCC", t.end)]
                 };
                 for (label, p) in labels {
                     let (u, v) = to_canvas_m(p, canvas);

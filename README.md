@@ -31,7 +31,7 @@ brew install typst
 出力には以下が含まれる:
 
 - 線形（直線・円曲線・クロソイド緩和曲線）
-- START / END / IP / TS / CS / CE / SP（BC / EC は緩和曲線なしの場合）
+- START / END / IP / BTC / BCC / ECC / ETC（円曲線のみの場合は BCC / ECC）
 - 分岐器の common / normal / reverse と分岐曲線
 - 距離程ラベル
 - 座標グリッド

@@ -48,8 +48,8 @@ fn render_typst_contains_key_elements() {
     assert!(typ.contains("END (200, 50)"));
     assert!(!typ.contains("IP1 ("));
     assert!(!typ.contains("IP3 ("));
-    assert!(typ.contains("BC2"));
-    assert!(typ.contains("EC2"));
+    assert!(typ.contains("BCC2"));
+    assert!(typ.contains("ECC2"));
     assert!(typ.contains("kp"));
 }
 
@@ -65,10 +65,10 @@ fn render_transition_labels() {
     let mut a = sample();
     a.points[1].transition_length_m = 10.0;
     let typ = render_alignments_typst("緩和曲線", &[a], &TypstOptions::default()).unwrap();
-    assert!(typ.contains("TS2"));
-    assert!(typ.contains("CS2"));
-    assert!(typ.contains("CE2"));
-    assert!(typ.contains("SP2"));
+    assert!(typ.contains("BTC2"));
+    assert!(typ.contains("BCC2"));
+    assert!(typ.contains("ECC2"));
+    assert!(typ.contains("ETC2"));
 }
 
 #[test]
