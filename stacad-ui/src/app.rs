@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use stacad_types::validation::{validate_alignments, validate_station_yard, Severity};
 
-use crate::domain::{edit, ids, resolve};
+use crate::domain::{constraints, edit, ids, resolve};
 use crate::io::{export, project_file};
 use crate::model::display::DisplayOptions;
 use crate::model::project::ProjectDocument;
@@ -253,11 +253,50 @@ impl StacadApp {
     pub fn apply_edit(&mut self, cmd: edit::EditCommand) {
         match edit::apply(&mut self.document, cmd) {
             Ok(()) => {
+                let adjusted = match constraints::enforce_turnout_angles(&mut self.document) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        self.status = Some(format!("角度制約の適用に失敗: {e}"));
+                        0
+                    }
+                };
                 self.refresh_resolved();
                 self.run_validation();
+                if adjusted > 0 {
+                    let (err, warn) = self.validation_counts();
+                    self.status = Some(format!(
+                        "分岐器境界の角度制約を自動適用 ({adjusted}箇所) / validation: {err} error, {warn} warning"
+                    ));
+                }
             }
             Err(e) => self.status = Some(format!("edit error: {e}")),
         }
+    }
+
+    /// 分岐器ポートのNodeをドラッグした場合は、Nodeではなく分岐器本体を移動する。
+    pub fn move_node_or_turnout(&mut self, node_id: u32, x_m: f64, y_m: f64) {
+        let owner = self.document.project.yard.as_ref().and_then(|yard| {
+            constraints::turnout_owner_of_node(yard, node_id).map(|id| {
+                let t = yard.turnouts.iter().find(|t| t.id == id).unwrap();
+                let tx = t.position.x.get::<uom::si::length::meter>();
+                let ty = t.position.y.get::<uom::si::length::meter>();
+                (id, tx, ty)
+            })
+        });
+        if let Some((id, tx, ty)) = owner {
+            let current = self.resolved.node_positions.get(&node_id).copied().map(|p| {
+                (p.x.get::<uom::si::length::meter>(), p.y.get::<uom::si::length::meter>())
+            });
+            if let Some((cx, cy)) = current {
+                self.apply_edit(edit::EditCommand::MoveTurnout {
+                    id,
+                    x_m: tx + (x_m - cx),
+                    y_m: ty + (y_m - cy),
+                });
+                return;
+            }
+        }
+        self.apply_edit(edit::EditCommand::MoveNode { id: node_id, x_m, y_m });
     }
 
     pub fn add_alignment(&mut self) {
@@ -538,5 +577,41 @@ impl eframe::App for StacadApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             view::canvas::show(ui, self);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_app() -> StacadApp {
+        let mut app = StacadApp::default();
+        app.open_path(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../examples/station-yard.json"
+        )));
+        app
+    }
+
+    fn has_angle_error(app: &StacadApp) -> bool {
+        app.validation
+            .items
+            .iter()
+            .any(|i| i.code == "E_TURNOUT_ALIGNMENT_ANGLE_MISMATCH")
+    }
+
+    #[test]
+    fn dragging_turnout_port_node_moves_turnout_and_keeps_angle() {
+        let mut app = sample_app();
+        assert!(!has_angle_error(&app));
+
+        let before = app.resolved.node_positions[&2];
+        let (x, y) = resolve::point_xy(before);
+        app.move_node_or_turnout(2, x + 5.0, y + 10.0);
+
+        assert!(!has_angle_error(&app));
+        let t = &app.document.project.yard.as_ref().unwrap().turnouts[0];
+        assert!((t.position.x.get::<uom::si::length::meter>() - 5.0).abs() < 1e-6);
+        assert!((t.position.y.get::<uom::si::length::meter>() - 10.0).abs() < 1e-6);
     }
 }

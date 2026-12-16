@@ -246,16 +246,13 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let (x, y) = (app.snap(x), app.snap(y));
             match sel {
                 Selection::AlignmentPoint { alignment_id, point_id } => {
-                    let _ = crate::domain::edit::apply(&mut app.document, crate::domain::edit::EditCommand::MovePoint { alignment_id, point_id, x_m: x, y_m: y });
-                    app.refresh_resolved();
+                    app.apply_edit(crate::domain::edit::EditCommand::MovePoint { alignment_id, point_id, x_m: x, y_m: y });
                 }
                 Selection::Node { id } => {
-                    let _ = crate::domain::edit::apply(&mut app.document, crate::domain::edit::EditCommand::MoveNode { id, x_m: x, y_m: y });
-                    app.refresh_resolved();
+                    app.move_node_or_turnout(id, x, y);
                 }
                 Selection::Turnout { id } => {
-                    let _ = crate::domain::edit::apply(&mut app.document, crate::domain::edit::EditCommand::MoveTurnout { id, x_m: x, y_m: y });
-                    app.refresh_resolved();
+                    app.apply_edit(crate::domain::edit::EditCommand::MoveTurnout { id, x_m: x, y_m: y });
                 }
                 _ => {}
             }
