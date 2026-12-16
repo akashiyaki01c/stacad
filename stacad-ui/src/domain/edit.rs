@@ -161,3 +161,24 @@ fn point_mut(doc: &mut ProjectDocument, alignment_id: u32, point_id: u32) -> Res
 fn yard_mut(doc: &mut ProjectDocument) -> Result<&mut StationYard, String> {
     doc.project.yard.as_mut().ok_or_else(|| "yard project required".to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::project::ProjectDocument;
+    use stacad_types::project::AlignmentProject;
+
+    #[test]
+    fn add_and_move_point() {
+        let mut doc = ProjectDocument::from_project(None, AlignmentProject::new(vec![Alignment {
+            id: 1, name: Some("a".into()), start_kp_m: 0.0,
+            points: vec![AlignmentPoint { id: 1, x_m: 0.0, y_m: 0.0, radius_m: 0.0, transition_length_m: 0.0 }],
+        }]));
+        apply(&mut doc, EditCommand::AddPoint { alignment_id: 1, point: AlignmentPoint { id: 2, x_m: 10.0, y_m: 0.0, radius_m: 0.0, transition_length_m: 0.0 } }).unwrap();
+        apply(&mut doc, EditCommand::MovePoint { alignment_id: 1, point_id: 2, x_m: 20.0, y_m: 5.0 }).unwrap();
+        let a = &doc.project.alignments[0];
+        assert_eq!(a.points.len(), 2);
+        assert_eq!(a.points[1].x_m, 20.0);
+        assert!(doc.dirty);
+    }
+}
