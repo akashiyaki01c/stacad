@@ -1,0 +1,13 @@
+[package]
+name = "stacad-ui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "0.31", default-features = true }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+stacad-export = { path = "../stacad-export" }
+stacad-types = { path = "../stacad-types" }
+uom = "0.38.0"
