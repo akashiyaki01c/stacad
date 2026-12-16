@@ -142,6 +142,22 @@ pub fn render_station_yard_typst(
     render_with_built(title, &yard.alignments, &built, &geometries, false, options)
 }
 
+/// AlignmentProject から Typst を生成する。
+/// CLI互換: alignments が非空なら単独線形として描画し、そうでなければ yard を描画する。
+pub fn render_project_typst(
+    project: &stacad_types::project::AlignmentProject,
+    options: &TypstOptions,
+) -> Result<String, GeometryError> {
+    if !project.alignments.is_empty() {
+        return render_alignments_typst("線形図", &project.alignments, options);
+    }
+    if let Some(yard) = &project.yard {
+        let title = yard.name.as_deref().unwrap_or("駅構内線形図");
+        return render_station_yard_typst(title, yard, options);
+    }
+    Err(GeometryError::PointsTooFew)
+}
+
 fn render_with_built(
     title: &str,
     alignments: &[Alignment],
