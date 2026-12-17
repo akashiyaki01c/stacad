@@ -1036,7 +1036,9 @@ impl StacadApp {
     ) -> Result<(u32, f64, f64), String> {
         match ep {
             EndpointPick::Node(id) => {
-                let (x, y) = self.node_xy(id).ok_or("選択したNodeの座標が解決できません")?;
+                let (x, y) = self
+                    .node_xy(id)
+                    .ok_or("選択したNodeの座標が解決できません")?;
                 Ok((id, x, y))
             }
             EndpointPick::NewPoint { x_m, y_m } => {
