@@ -107,6 +107,24 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
         }
     }
 
+    // connect tool pending point
+    if let Some(p) = app.pending_connect_from {
+        let (x, y) = match p {
+            crate::app::EndpointPick::Node(id) => app
+                .resolved
+                .node_positions
+                .get(&id)
+                .copied()
+                .map(crate::domain::resolve::point_xy)
+                .unwrap_or((app.viewport.center_x_m, app.viewport.center_y_m)),
+            crate::app::EndpointPick::NewPoint { x_m, y_m } => (x_m, y_m),
+        };
+        let pos = app.viewport.world_to_screen(rect, x, y);
+        painter.circle_stroke(pos, 6.0, egui::Stroke::new(2.0, egui::Color32::from_rgb(200, 0, 120)));
+        painter.line_segment([pos + egui::vec2(-8.0, 0.0), pos + egui::vec2(8.0, 0.0)], egui::Stroke::new(1.5, egui::Color32::from_rgb(200, 0, 120)));
+        painter.line_segment([pos + egui::vec2(0.0, -8.0), pos + egui::vec2(0.0, 8.0)], egui::Stroke::new(1.5, egui::Color32::from_rgb(200, 0, 120)));
+    }
+
     // track circuits
     if app.display.show_track_circuits {
         if let Some(yard) = &app.document.project.yard {
