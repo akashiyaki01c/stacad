@@ -13,51 +13,127 @@ use crate::model::project::ProjectDocument;
 
 #[derive(Clone, Debug)]
 pub enum EditCommand {
-    AddAlignment { id: u32 },
-    RemoveAlignment { id: u32 },
-    SetAlignmentId { id: u32, alignment_id: u32 },
-    SetAlignmentName { id: u32, name: Option<String> },
-    SetAlignmentStartKp { id: u32, start_kp_m: f64 },
-    AddPoint { alignment_id: u32, point: AlignmentPoint },
-    RemovePoint { alignment_id: u32, point_id: u32 },
-    MovePoint { alignment_id: u32, point_id: u32, x_m: f64, y_m: f64 },
-    SetPoint { alignment_id: u32, point_id: u32, point: AlignmentPoint },
+    AddAlignment {
+        id: u32,
+    },
+    RemoveAlignment {
+        id: u32,
+    },
+    SetAlignmentId {
+        id: u32,
+        alignment_id: u32,
+    },
+    SetAlignmentName {
+        id: u32,
+        name: Option<String>,
+    },
+    SetAlignmentStartKp {
+        id: u32,
+        start_kp_m: f64,
+    },
+    AddPoint {
+        alignment_id: u32,
+        point: AlignmentPoint,
+    },
+    RemovePoint {
+        alignment_id: u32,
+        point_id: u32,
+    },
+    MovePoint {
+        alignment_id: u32,
+        point_id: u32,
+        x_m: f64,
+        y_m: f64,
+    },
+    SetPoint {
+        alignment_id: u32,
+        point_id: u32,
+        point: AlignmentPoint,
+    },
 
     AddNode(Node),
-    RemoveNode { id: u32 },
-    MoveNode { id: u32, x_m: f64, y_m: f64 },
-    SetNode { id: u32, node: Node },
+    RemoveNode {
+        id: u32,
+    },
+    MoveNode {
+        id: u32,
+        x_m: f64,
+        y_m: f64,
+    },
+    SetNode {
+        id: u32,
+        node: Node,
+    },
 
     AddEdge(Edge),
-    RemoveEdge { id: u32 },
-    SetEdge { id: u32, edge: Edge },
+    RemoveEdge {
+        id: u32,
+    },
+    SetEdge {
+        id: u32,
+        edge: Edge,
+    },
 
     AddTurnout(Turnout),
-    RemoveTurnout { id: u32 },
-    MoveTurnout { id: u32, x_m: f64, y_m: f64 },
-    SetTurnout { id: u32, turnout: Turnout },
+    RemoveTurnout {
+        id: u32,
+    },
+    MoveTurnout {
+        id: u32,
+        x_m: f64,
+        y_m: f64,
+    },
+    SetTurnout {
+        id: u32,
+        turnout: Turnout,
+    },
 
     AddTrackCircuit(TrackCircuit),
-    RemoveTrackCircuit { id: u32 },
-    SetTrackCircuit { id: u32, tc: TrackCircuit },
+    RemoveTrackCircuit {
+        id: u32,
+    },
+    SetTrackCircuit {
+        id: u32,
+        tc: TrackCircuit,
+    },
 
     AddSignal(Signal),
-    RemoveSignal { id: u32 },
-    SetSignal { id: u32, signal: Signal },
+    RemoveSignal {
+        id: u32,
+    },
+    SetSignal {
+        id: u32,
+        signal: Signal,
+    },
 
     AddRoute(Route),
-    RemoveRoute { id: u32 },
-    SetRoute { id: u32, route: Route },
+    RemoveRoute {
+        id: u32,
+    },
+    SetRoute {
+        id: u32,
+        route: Route,
+    },
 
     AddPort(Port),
-    RemovePort { id: u32 },
-    SetPort { id: u32, port: Port },
+    RemovePort {
+        id: u32,
+    },
+    SetPort {
+        id: u32,
+        port: Port,
+    },
 }
 
 pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> {
     match cmd {
         EditCommand::AddAlignment { id } => {
-            let a = Alignment { id, name: Some(format!("Alignment {id}")), start_kp_m: 0.0, points: Vec::new() };
+            let a = Alignment {
+                id,
+                name: Some(format!("Alignment {id}")),
+                start_kp_m: 0.0,
+                points: Vec::new(),
+            };
             alignments_mut(doc).push(a);
         }
         EditCommand::RemoveAlignment { id } => {
@@ -78,19 +154,34 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetAlignmentStartKp { id, start_kp_m } => {
             alignment_mut(doc, id)?.start_kp_m = start_kp_m;
         }
-        EditCommand::AddPoint { alignment_id, point } => {
+        EditCommand::AddPoint {
+            alignment_id,
+            point,
+        } => {
             alignment_mut(doc, alignment_id)?.points.push(point);
         }
-        EditCommand::RemovePoint { alignment_id, point_id } => {
+        EditCommand::RemovePoint {
+            alignment_id,
+            point_id,
+        } => {
             let a = alignment_mut(doc, alignment_id)?;
             a.points.retain(|p| p.id != point_id);
         }
-        EditCommand::MovePoint { alignment_id, point_id, x_m, y_m } => {
+        EditCommand::MovePoint {
+            alignment_id,
+            point_id,
+            x_m,
+            y_m,
+        } => {
             let p = point_mut(doc, alignment_id, point_id)?;
             p.x_m = x_m;
             p.y_m = y_m;
         }
-        EditCommand::SetPoint { alignment_id, point_id, point } => {
+        EditCommand::SetPoint {
+            alignment_id,
+            point_id,
+            point,
+        } => {
             let p = point_mut(doc, alignment_id, point_id)?;
             *p = point;
         }
@@ -98,15 +189,30 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::AddNode(node) => yard_mut(doc)?.topology.nodes.push(node),
         EditCommand::RemoveNode { id } => yard_mut(doc)?.topology.nodes.retain(|n| n.id != id),
         EditCommand::MoveNode { id, x_m, y_m } => {
-            let n = yard_mut(doc)?.topology.nodes.iter_mut().find(|n| n.id == id).ok_or("node not found")?;
-            n.position = Some(Point2::new(Length::new::<meter>(x_m), Length::new::<meter>(y_m)));
+            let n = yard_mut(doc)?
+                .topology
+                .nodes
+                .iter_mut()
+                .find(|n| n.id == id)
+                .ok_or("node not found")?;
+            n.position = Some(Point2::new(
+                Length::new::<meter>(x_m),
+                Length::new::<meter>(y_m),
+            ));
         }
         EditCommand::SetNode { id, node } => {
             let yard = yard_mut(doc)?;
             let new_id = node.id;
-            let n = yard.topology.nodes.iter_mut().find(|n| n.id == id).ok_or("node not found")?;
+            let n = yard
+                .topology
+                .nodes
+                .iter_mut()
+                .find(|n| n.id == id)
+                .ok_or("node not found")?;
             *n = node;
-            if id != new_id { rename_node_refs(yard, id, new_id); }
+            if id != new_id {
+                rename_node_refs(yard, id, new_id);
+            }
         }
 
         EditCommand::AddEdge(edge) => yard_mut(doc)?.topology.edges.push(edge),
@@ -114,34 +220,59 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetEdge { id, edge } => {
             let yard = yard_mut(doc)?;
             let new_id = edge.id;
-            let e = yard.topology.edges.iter_mut().find(|e| e.id == id).ok_or("edge not found")?;
+            let e = yard
+                .topology
+                .edges
+                .iter_mut()
+                .find(|e| e.id == id)
+                .ok_or("edge not found")?;
             *e = edge;
-            if id != new_id { rename_edge_refs(yard, id, new_id); }
+            if id != new_id {
+                rename_edge_refs(yard, id, new_id);
+            }
         }
 
         EditCommand::AddTurnout(turnout) => yard_mut(doc)?.turnouts.push(turnout),
         EditCommand::RemoveTurnout { id } => yard_mut(doc)?.turnouts.retain(|t| t.id != id),
         EditCommand::MoveTurnout { id, x_m, y_m } => {
-            let t = yard_mut(doc)?.turnouts.iter_mut().find(|t| t.id == id).ok_or("turnout not found")?;
+            let t = yard_mut(doc)?
+                .turnouts
+                .iter_mut()
+                .find(|t| t.id == id)
+                .ok_or("turnout not found")?;
             t.position = Point2::new(Length::new::<meter>(x_m), Length::new::<meter>(y_m));
         }
         EditCommand::SetTurnout { id, turnout } => {
             let yard = yard_mut(doc)?;
             let new_id = turnout.id;
-            let t = yard.turnouts.iter_mut().find(|t| t.id == id).ok_or("turnout not found")?;
+            let t = yard
+                .turnouts
+                .iter_mut()
+                .find(|t| t.id == id)
+                .ok_or("turnout not found")?;
             *t = turnout.clone();
-            if id != new_id { rename_turnout_refs(yard, id, new_id); }
+            if id != new_id {
+                rename_turnout_refs(yard, id, new_id);
+            }
             sync_turnout_ports(yard, &turnout);
         }
 
         EditCommand::AddTrackCircuit(tc) => yard_mut(doc)?.track_circuits.push(tc),
-        EditCommand::RemoveTrackCircuit { id } => yard_mut(doc)?.track_circuits.retain(|t| t.id != id),
+        EditCommand::RemoveTrackCircuit { id } => {
+            yard_mut(doc)?.track_circuits.retain(|t| t.id != id)
+        }
         EditCommand::SetTrackCircuit { id, tc } => {
             let yard = yard_mut(doc)?;
             let new_id = tc.id;
-            let t = yard.track_circuits.iter_mut().find(|t| t.id == id).ok_or("track circuit not found")?;
+            let t = yard
+                .track_circuits
+                .iter_mut()
+                .find(|t| t.id == id)
+                .ok_or("track circuit not found")?;
             *t = tc;
-            if id != new_id { rename_track_circuit_refs(yard, id, new_id); }
+            if id != new_id {
+                rename_track_circuit_refs(yard, id, new_id);
+            }
         }
 
         EditCommand::AddSignal(signal) => yard_mut(doc)?.signals.push(signal),
@@ -149,9 +280,15 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetSignal { id, signal } => {
             let yard = yard_mut(doc)?;
             let new_id = signal.id;
-            let s = yard.signals.iter_mut().find(|s| s.id == id).ok_or("signal not found")?;
+            let s = yard
+                .signals
+                .iter_mut()
+                .find(|s| s.id == id)
+                .ok_or("signal not found")?;
             *s = signal;
-            if id != new_id { rename_signal_refs(yard, id, new_id); }
+            if id != new_id {
+                rename_signal_refs(yard, id, new_id);
+            }
         }
 
         EditCommand::AddRoute(route) => yard_mut(doc)?.routes.push(route),
@@ -159,16 +296,27 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetRoute { id, route } => {
             let yard = yard_mut(doc)?;
             let new_id = route.id;
-            let r = yard.routes.iter_mut().find(|r| r.id == id).ok_or("route not found")?;
+            let r = yard
+                .routes
+                .iter_mut()
+                .find(|r| r.id == id)
+                .ok_or("route not found")?;
             *r = route;
-            if id != new_id { rename_route_refs(yard, id, new_id); }
+            if id != new_id {
+                rename_route_refs(yard, id, new_id);
+            }
         }
 
         EditCommand::AddPort(port) => yard_mut(doc)?.topology.ports.push(port),
         EditCommand::RemovePort { id } => yard_mut(doc)?.topology.ports.retain(|p| p.id != id),
         EditCommand::SetPort { id, port } => {
             let yard = yard_mut(doc)?;
-            let p = yard.topology.ports.iter_mut().find(|p| p.id == id).ok_or("port not found")?;
+            let p = yard
+                .topology
+                .ports
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or("port not found")?;
             *p = port.clone();
             sync_port_owner(yard, &port);
         }
@@ -192,7 +340,11 @@ fn alignment_mut(doc: &mut ProjectDocument, id: u32) -> Result<&mut Alignment, S
         .ok_or_else(|| format!("alignment {id} not found"))
 }
 
-fn point_mut(doc: &mut ProjectDocument, alignment_id: u32, point_id: u32) -> Result<&mut AlignmentPoint, String> {
+fn point_mut(
+    doc: &mut ProjectDocument,
+    alignment_id: u32,
+    point_id: u32,
+) -> Result<&mut AlignmentPoint, String> {
     alignment_mut(doc, alignment_id)?
         .points
         .iter_mut()
@@ -201,7 +353,10 @@ fn point_mut(doc: &mut ProjectDocument, alignment_id: u32, point_id: u32) -> Res
 }
 
 fn yard_mut(doc: &mut ProjectDocument) -> Result<&mut StationYard, String> {
-    doc.project.yard.as_mut().ok_or_else(|| "yard project required".to_string())
+    doc.project
+        .yard
+        .as_mut()
+        .ok_or_else(|| "yard project required".to_string())
 }
 
 fn rename_alignment_refs(doc: &mut ProjectDocument, old: u32, new: u32) {
@@ -221,22 +376,32 @@ fn rename_alignment_refs(doc: &mut ProjectDocument, old: u32, new: u32) {
 // ID変更時に参照切れを作らないための更新処理。
 fn rename_node_refs(yard: &mut StationYard, old: u32, new: u32) {
     for e in &mut yard.topology.edges {
-        if e.from_node == old { e.from_node = new; }
-        if e.to_node == old { e.to_node = new; }
+        if e.from_node == old {
+            e.from_node = new;
+        }
+        if e.to_node == old {
+            e.to_node = new;
+        }
     }
     for p in &mut yard.topology.ports {
-        if p.node_id == old { p.node_id = new; }
+        if p.node_id == old {
+            p.node_id = new;
+        }
     }
     for t in &mut yard.turnouts {
         if let Some(ports) = &mut t.ports {
             for id in [&mut ports.common, &mut ports.normal, &mut ports.reverse] {
-                if *id == old { *id = new; }
+                if *id == old {
+                    *id = new;
+                }
             }
         }
     }
     for r in &mut yard.routes {
         if let RouteEnd::TrackEnd { node_id } = &mut r.end {
-            if *node_id == old { *node_id = new; }
+            if *node_id == old {
+                *node_id = new;
+            }
         }
     }
 }
@@ -244,15 +409,21 @@ fn rename_node_refs(yard: &mut StationYard, old: u32, new: u32) {
 fn rename_edge_refs(yard: &mut StationYard, old: u32, new: u32) {
     for tc in &mut yard.track_circuits {
         for r in &mut tc.ranges {
-            if r.edge_id == old { r.edge_id = new; }
+            if r.edge_id == old {
+                r.edge_id = new;
+            }
         }
     }
     for s in &mut yard.signals {
-        if s.location.edge_id == old { s.location.edge_id = new; }
+        if s.location.edge_id == old {
+            s.location.edge_id = new;
+        }
     }
     for r in &mut yard.routes {
         for id in &mut r.path {
-            if *id == old { *id = new; }
+            if *id == old {
+                *id = new;
+            }
         }
     }
 }
@@ -265,11 +436,15 @@ fn rename_turnout_refs(yard: &mut StationYard, old: u32, new: u32) {
     }
     for r in &mut yard.routes {
         for tp in &mut r.turnout_positions {
-            if tp.turnout_id == old { tp.turnout_id = new; }
+            if tp.turnout_id == old {
+                tp.turnout_id = new;
+            }
         }
         for c in &mut r.conflicts {
             if let RouteConflict::Turnout { turnout_id, .. } = c {
-                if *turnout_id == old { *turnout_id = new; }
+                if *turnout_id == old {
+                    *turnout_id = new;
+                }
             }
         }
     }
@@ -278,11 +453,15 @@ fn rename_turnout_refs(yard: &mut StationYard, old: u32, new: u32) {
 fn rename_track_circuit_refs(yard: &mut StationYard, old: u32, new: u32) {
     for r in &mut yard.routes {
         for id in &mut r.signal_controls {
-            if *id == old { *id = new; }
+            if *id == old {
+                *id = new;
+            }
         }
         if let Some(lock) = &mut r.approach_lock {
             for id in &mut lock.track_circuits {
-                if *id == old { *id = new; }
+                if *id == old {
+                    *id = new;
+                }
             }
         }
     }
@@ -290,9 +469,13 @@ fn rename_track_circuit_refs(yard: &mut StationYard, old: u32, new: u32) {
 
 fn rename_signal_refs(yard: &mut StationYard, old: u32, new: u32) {
     for r in &mut yard.routes {
-        if r.start_signal == old { r.start_signal = new; }
+        if r.start_signal == old {
+            r.start_signal = new;
+        }
         if let RouteEnd::Signal { signal_id } = &mut r.end {
-            if *signal_id == old { *signal_id = new; }
+            if *signal_id == old {
+                *signal_id = new;
+            }
         }
     }
 }
@@ -301,23 +484,25 @@ fn rename_route_refs(yard: &mut StationYard, old: u32, new: u32) {
     for r in &mut yard.routes {
         for c in &mut r.conflicts {
             if let RouteConflict::Route { route_id } = c {
-                if *route_id == old { *route_id = new; }
+                if *route_id == old {
+                    *route_id = new;
+                }
             }
         }
     }
 }
 
 fn sync_turnout_ports(yard: &mut StationYard, turnout: &Turnout) {
-    let Some(ports) = &turnout.ports else { return; };
+    let Some(ports) = &turnout.ports else {
+        return;
+    };
     for (name, node_id) in [
         ("common", ports.common),
         ("normal", ports.normal),
         ("reverse", ports.reverse),
     ] {
         for p in &mut yard.topology.ports {
-            if p.owner_kind == PortOwnerKind::Turnout
-                && p.owner_id == turnout.id
-                && p.name == name
+            if p.owner_kind == PortOwnerKind::Turnout && p.owner_id == turnout.id && p.name == name
             {
                 p.node_id = node_id;
             }
@@ -326,13 +511,17 @@ fn sync_turnout_ports(yard: &mut StationYard, turnout: &Turnout) {
 }
 
 fn sync_port_owner(yard: &mut StationYard, port: &Port) {
-    if port.owner_kind != PortOwnerKind::Turnout { return; }
+    if port.owner_kind != PortOwnerKind::Turnout {
+        return;
+    }
     if !matches!(port.name.as_str(), "common" | "normal" | "reverse") {
         return;
     }
     let node_id = port.node_id;
     for t in &mut yard.turnouts {
-        if t.id != port.owner_id { continue; }
+        if t.id != port.owner_id {
+            continue;
+        }
         if let Some(ports) = &mut t.ports {
             match port.name.as_str() {
                 "common" => ports.common = node_id,
@@ -358,12 +547,45 @@ mod tests {
 
     #[test]
     fn add_and_move_point() {
-        let mut doc = ProjectDocument::from_project(None, AlignmentProject::new(vec![Alignment {
-            id: 1, name: Some("a".into()), start_kp_m: 0.0,
-            points: vec![AlignmentPoint { id: 1, x_m: 0.0, y_m: 0.0, radius_m: 0.0, transition_length_m: 0.0 }],
-        }]));
-        apply(&mut doc, EditCommand::AddPoint { alignment_id: 1, point: AlignmentPoint { id: 2, x_m: 10.0, y_m: 0.0, radius_m: 0.0, transition_length_m: 0.0 } }).unwrap();
-        apply(&mut doc, EditCommand::MovePoint { alignment_id: 1, point_id: 2, x_m: 20.0, y_m: 5.0 }).unwrap();
+        let mut doc = ProjectDocument::from_project(
+            None,
+            AlignmentProject::new(vec![Alignment {
+                id: 1,
+                name: Some("a".into()),
+                start_kp_m: 0.0,
+                points: vec![AlignmentPoint {
+                    id: 1,
+                    x_m: 0.0,
+                    y_m: 0.0,
+                    radius_m: 0.0,
+                    transition_length_m: 0.0,
+                }],
+            }]),
+        );
+        apply(
+            &mut doc,
+            EditCommand::AddPoint {
+                alignment_id: 1,
+                point: AlignmentPoint {
+                    id: 2,
+                    x_m: 10.0,
+                    y_m: 0.0,
+                    radius_m: 0.0,
+                    transition_length_m: 0.0,
+                },
+            },
+        )
+        .unwrap();
+        apply(
+            &mut doc,
+            EditCommand::MovePoint {
+                alignment_id: 1,
+                point_id: 2,
+                x_m: 20.0,
+                y_m: 5.0,
+            },
+        )
+        .unwrap();
         let a = &doc.project.alignments[0];
         assert_eq!(a.points.len(), 2);
         assert_eq!(a.points[1].x_m, 20.0);
@@ -395,7 +617,13 @@ mod tests {
     fn rename_node_updates_references() {
         let mut doc = sample_doc();
         let yard = doc.project.yard.as_ref().unwrap();
-        let mut node = yard.topology.nodes.iter().find(|n| n.id == 2).unwrap().clone();
+        let mut node = yard
+            .topology
+            .nodes
+            .iter()
+            .find(|n| n.id == 2)
+            .unwrap()
+            .clone();
         node.id = 22;
         apply(&mut doc, EditCommand::SetNode { id: 2, node }).unwrap();
 
@@ -403,14 +631,29 @@ mod tests {
         assert!(yard.topology.nodes.iter().any(|n| n.id == 22));
         assert_eq!(yard.topology.edge(1).unwrap().to_node, 22);
         assert_eq!(yard.topology.edge(2).unwrap().from_node, 22);
-        assert_eq!(yard.topology.ports.iter().find(|p| p.id == 2).unwrap().node_id, 22);
+        assert_eq!(
+            yard.topology
+                .ports
+                .iter()
+                .find(|p| p.id == 2)
+                .unwrap()
+                .node_id,
+            22
+        );
         assert_eq!(yard.turnouts[0].ports.as_ref().unwrap().normal, 22);
     }
 
     #[test]
     fn rename_alignment_updates_edge_references() {
         let mut doc = sample_doc();
-        apply(&mut doc, EditCommand::SetAlignmentId { id: 1, alignment_id: 11 }).unwrap();
+        apply(
+            &mut doc,
+            EditCommand::SetAlignmentId {
+                id: 1,
+                alignment_id: 11,
+            },
+        )
+        .unwrap();
 
         let yard = doc.project.yard.as_ref().unwrap();
         assert!(yard.alignments.iter().any(|a| a.id == 11));
@@ -433,7 +676,10 @@ mod tests {
         let yard = doc.project.yard.as_ref().unwrap();
         assert!(yard.turnouts.iter().any(|t| t.id == 11));
         assert!(yard.topology.ports.iter().any(|p| {
-            p.owner_kind == PortOwnerKind::Turnout && p.owner_id == 11 && p.name == "normal" && p.node_id == 42
+            p.owner_kind == PortOwnerKind::Turnout
+                && p.owner_id == 11
+                && p.name == "normal"
+                && p.node_id == 42
         }));
     }
 
@@ -453,11 +699,12 @@ mod tests {
         apply(&mut doc, EditCommand::SetPort { id: 2, port }).unwrap();
 
         let yard = doc.project.yard.as_ref().unwrap();
-        assert!(yard
-            .topology
-            .ports
-            .iter()
-            .any(|p| p.id == 21 && p.name == "normal" && p.node_id == 42));
+        assert!(
+            yard.topology
+                .ports
+                .iter()
+                .any(|p| p.id == 21 && p.name == "normal" && p.node_id == 42)
+        );
         assert_eq!(yard.turnouts[0].ports.as_ref().unwrap().normal, 42);
     }
 

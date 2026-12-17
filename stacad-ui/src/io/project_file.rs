@@ -23,7 +23,10 @@ mod tests {
     fn roundtrip() {
         let p = AlignmentProject::new(Vec::new());
         let mut path = std::env::temp_dir();
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         path.push(format!("stacad-ui-{nanos}.json"));
         save(&path, &p).unwrap();
         let loaded = load(&path).unwrap();

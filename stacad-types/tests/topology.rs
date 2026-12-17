@@ -215,7 +215,11 @@ fn turnout_boundary_angle_mismatch_is_reported() {
     // 1本目の線形のIPをずらして、分岐器境界の接線角を不整合にする
     yard.alignments[0].points[0].y_m = -50.0;
     let issues = validate_station_yard(&yard);
-    assert!(issues.iter().any(|i| i.code == "E_TURNOUT_ALIGNMENT_ANGLE_MISMATCH"));
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.code == "E_TURNOUT_ALIGNMENT_ANGLE_MISMATCH")
+    );
 }
 
 #[test]

@@ -47,13 +47,34 @@ impl ValidationIssue {
         }
     }
 
-    fn with_node(mut self, id: u32) -> Self { self.node_id = Some(id); self }
-    fn with_edge(mut self, id: u32) -> Self { self.edge_id = Some(id); self }
-    fn with_port(mut self, id: u32) -> Self { self.port_id = Some(id); self }
-    fn with_turnout(mut self, id: u32) -> Self { self.turnout_id = Some(id); self }
-    fn with_track_circuit(mut self, id: u32) -> Self { self.track_circuit_id = Some(id); self }
-    fn with_signal(mut self, id: u32) -> Self { self.signal_id = Some(id); self }
-    fn with_route(mut self, id: u32) -> Self { self.route_id = Some(id); self }
+    fn with_node(mut self, id: u32) -> Self {
+        self.node_id = Some(id);
+        self
+    }
+    fn with_edge(mut self, id: u32) -> Self {
+        self.edge_id = Some(id);
+        self
+    }
+    fn with_port(mut self, id: u32) -> Self {
+        self.port_id = Some(id);
+        self
+    }
+    fn with_turnout(mut self, id: u32) -> Self {
+        self.turnout_id = Some(id);
+        self
+    }
+    fn with_track_circuit(mut self, id: u32) -> Self {
+        self.track_circuit_id = Some(id);
+        self
+    }
+    fn with_signal(mut self, id: u32) -> Self {
+        self.signal_id = Some(id);
+        self
+    }
+    fn with_route(mut self, id: u32) -> Self {
+        self.route_id = Some(id);
+        self
+    }
 }
 
 pub fn validate_alignment(alignment: &Alignment) -> Vec<ValidationIssue> {
@@ -321,33 +342,41 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
     for tc in &yard.track_circuits {
         for r in &tc.ranges {
             match yard.topology.edge(r.edge_id) {
-                None => issues.push(ValidationIssue::error(
-                    "E_TRACKCIRCUIT_EDGE_NOT_FOUND",
-                    format!(
-                        "track circuit {} references unknown edge {}",
-                        tc.id, r.edge_id
-                    ),
-                    None,
-                    None,
-                ).with_track_circuit(tc.id).with_edge(r.edge_id)),
+                None => issues.push(
+                    ValidationIssue::error(
+                        "E_TRACKCIRCUIT_EDGE_NOT_FOUND",
+                        format!(
+                            "track circuit {} references unknown edge {}",
+                            tc.id, r.edge_id
+                        ),
+                        None,
+                        None,
+                    )
+                    .with_track_circuit(tc.id)
+                    .with_edge(r.edge_id),
+                ),
                 Some(e) => {
                     if r.from_m < -1e-6
                         || r.to_m > e.length_m() + 1e-6
                         || (r.to_m - r.from_m).abs() < 1e-9
                     {
-                        issues.push(ValidationIssue::error(
-                            "E_TRACKCIRCUIT_RANGE_INVALID",
-                            format!(
-                                "track circuit {} range {}-{} is invalid for edge {} (0-{})",
-                                tc.id,
-                                r.from_m,
-                                r.to_m,
-                                r.edge_id,
-                                e.length_m()
-                            ),
-                            None,
-                            None,
-                        ).with_track_circuit(tc.id).with_edge(r.edge_id));
+                        issues.push(
+                            ValidationIssue::error(
+                                "E_TRACKCIRCUIT_RANGE_INVALID",
+                                format!(
+                                    "track circuit {} range {}-{} is invalid for edge {} (0-{})",
+                                    tc.id,
+                                    r.from_m,
+                                    r.to_m,
+                                    r.edge_id,
+                                    e.length_m()
+                                ),
+                                None,
+                                None,
+                            )
+                            .with_track_circuit(tc.id)
+                            .with_edge(r.edge_id),
+                        );
                     }
                 }
             }
@@ -356,29 +385,37 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
 
     for sig in &yard.signals {
         match yard.topology.edge(sig.location.edge_id) {
-            None => issues.push(ValidationIssue::error(
-                "E_SIGNAL_EDGE_NOT_FOUND",
-                format!(
-                    "signal {} references unknown edge {}",
-                    sig.id, sig.location.edge_id
-                ),
-                None,
-                None,
-            ).with_signal(sig.id).with_edge(sig.location.edge_id)),
+            None => issues.push(
+                ValidationIssue::error(
+                    "E_SIGNAL_EDGE_NOT_FOUND",
+                    format!(
+                        "signal {} references unknown edge {}",
+                        sig.id, sig.location.edge_id
+                    ),
+                    None,
+                    None,
+                )
+                .with_signal(sig.id)
+                .with_edge(sig.location.edge_id),
+            ),
             Some(e) => {
                 if sig.location.offset_m < -1e-6 || sig.location.offset_m > e.length_m() + 1e-6 {
-                    issues.push(ValidationIssue::error(
-                        "E_SIGNAL_LOCATION_OUT_OF_RANGE",
-                        format!(
-                            "signal {} offset {} is outside edge {} (0-{})",
-                            sig.id,
-                            sig.location.offset_m,
-                            sig.location.edge_id,
-                            e.length_m()
-                        ),
-                        None,
-                        None,
-                    ).with_signal(sig.id).with_edge(sig.location.edge_id));
+                    issues.push(
+                        ValidationIssue::error(
+                            "E_SIGNAL_LOCATION_OUT_OF_RANGE",
+                            format!(
+                                "signal {} offset {} is outside edge {} (0-{})",
+                                sig.id,
+                                sig.location.offset_m,
+                                sig.location.edge_id,
+                                e.length_m()
+                            ),
+                            None,
+                            None,
+                        )
+                        .with_signal(sig.id)
+                        .with_edge(sig.location.edge_id),
+                    );
                 }
             }
         }
@@ -388,7 +425,6 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
 
     issues
 }
-
 
 fn validate_turnout_boundary_angles(
     yard: &crate::station_yard::StationYard,
@@ -401,13 +437,22 @@ fn validate_turnout_boundary_angles(
 
     let angle_diff = |a: f64, b: f64| {
         let mut d = (a - b).abs() % (2.0 * PI);
-        if d > PI { d = 2.0 * PI - d; }
+        if d > PI {
+            d = 2.0 * PI - d;
+        }
         d.min((PI - d).abs()) // 方向反転も許容して最小差を取る
     };
 
     for boundary in crate::boundary::turnout_boundaries(yard) {
-        let Some(b) = built.iter().find(|x| x.alignment_id == boundary.alignment_id) else { continue; };
-        let Ok(tan) = b.tangent_at(boundary.kp_m) else { continue; };
+        let Some(b) = built
+            .iter()
+            .find(|x| x.alignment_id == boundary.alignment_id)
+        else {
+            continue;
+        };
+        let Ok(tan) = b.tangent_at(boundary.kp_m) else {
+            continue;
+        };
         let actual = tan.y.atan2(tan.x);
         let d = angle_diff(actual, boundary.heading_rad);
         if d > tol {
@@ -438,71 +483,92 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
 
     for route in &yard.routes {
         if !seen.insert(route.id) {
-            issues.push(ValidationIssue::error(
-                "E_ROUTE_ID_DUPLICATE",
-                format!("duplicate route id {}", route.id),
-                None,
-                None,
-            ).with_route(route.id));
+            issues.push(
+                ValidationIssue::error(
+                    "E_ROUTE_ID_DUPLICATE",
+                    format!("duplicate route id {}", route.id),
+                    None,
+                    None,
+                )
+                .with_route(route.id),
+            );
         }
 
         if yard.signals.iter().all(|s| s.id != route.start_signal) {
-            issues.push(ValidationIssue::error(
-                "E_ROUTE_START_SIGNAL_NOT_FOUND",
-                format!(
-                    "route {} references unknown signal {}",
-                    route.id, route.start_signal
-                ),
-                None,
-                None,
-            ).with_route(route.id).with_signal(route.start_signal));
+            issues.push(
+                ValidationIssue::error(
+                    "E_ROUTE_START_SIGNAL_NOT_FOUND",
+                    format!(
+                        "route {} references unknown signal {}",
+                        route.id, route.start_signal
+                    ),
+                    None,
+                    None,
+                )
+                .with_route(route.id)
+                .with_signal(route.start_signal),
+            );
         }
 
         match route.end {
             RouteEnd::Signal { signal_id } => {
                 if yard.signals.iter().all(|s| s.id != signal_id) {
-                    issues.push(ValidationIssue::error(
-                        "E_ROUTE_END_SIGNAL_NOT_FOUND",
-                        format!(
-                            "route {} references unknown end signal {}",
-                            route.id, signal_id
-                        ),
-                        None,
-                        None,
-                    ).with_route(route.id).with_signal(signal_id));
+                    issues.push(
+                        ValidationIssue::error(
+                            "E_ROUTE_END_SIGNAL_NOT_FOUND",
+                            format!(
+                                "route {} references unknown end signal {}",
+                                route.id, signal_id
+                            ),
+                            None,
+                            None,
+                        )
+                        .with_route(route.id)
+                        .with_signal(signal_id),
+                    );
                 }
             }
             RouteEnd::Boundary { boundary_id } => {
-                issues.push(ValidationIssue::error(
-                    "E_ROUTE_END_BOUNDARY_UNSUPPORTED",
-                    format!(
-                        "route {} references boundary {} but boundaries are not modeled yet",
-                        route.id, boundary_id
-                    ),
-                    None,
-                    None,
-                ).with_route(route.id));
+                issues.push(
+                    ValidationIssue::error(
+                        "E_ROUTE_END_BOUNDARY_UNSUPPORTED",
+                        format!(
+                            "route {} references boundary {} but boundaries are not modeled yet",
+                            route.id, boundary_id
+                        ),
+                        None,
+                        None,
+                    )
+                    .with_route(route.id),
+                );
             }
             RouteEnd::TrackEnd { node_id } => {
                 if yard.topology.node(node_id).is_none() {
-                    issues.push(ValidationIssue::error(
-                        "E_ROUTE_END_NODE_NOT_FOUND",
-                        format!("route {} references unknown end node {}", route.id, node_id),
-                        None,
-                        None,
-                    ).with_route(route.id).with_node(node_id));
+                    issues.push(
+                        ValidationIssue::error(
+                            "E_ROUTE_END_NODE_NOT_FOUND",
+                            format!("route {} references unknown end node {}", route.id, node_id),
+                            None,
+                            None,
+                        )
+                        .with_route(route.id)
+                        .with_node(node_id),
+                    );
                 }
             }
             RouteEnd::CarStop { .. } => {}
         }
 
         if route.path.is_empty() {
-            issues.push(ValidationIssue::error(
-                "E_ROUTE_PATH_EMPTY",
-                format!("route {} has empty path", route.id),
-                None,
-                None,
-            ).with_route(route.id));
+            issues.push(
+                ValidationIssue::error(
+                    "E_ROUTE_PATH_EMPTY",
+                    format!("route {} has empty path", route.id),
+                    None,
+                    None,
+                )
+                .with_route(route.id),
+            );
         }
 
         let edges: Vec<_> = route
@@ -511,12 +577,15 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
             .filter_map(|id| yard.topology.edge(*id))
             .collect();
         if edges.len() != route.path.len() {
-            issues.push(ValidationIssue::error(
-                "E_ROUTE_EDGE_NOT_FOUND",
-                format!("route {} references unknown edge", route.id),
-                None,
-                None,
-            ).with_route(route.id));
+            issues.push(
+                ValidationIssue::error(
+                    "E_ROUTE_EDGE_NOT_FOUND",
+                    format!("route {} references unknown edge", route.id),
+                    None,
+                    None,
+                )
+                .with_route(route.id),
+            );
         }
 
         for pair in edges.windows(2) {
@@ -527,52 +596,68 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
                 || a.to_node == b.to_node
                 || a.from_node == b.from_node;
             if !connected {
-                issues.push(ValidationIssue::error(
-                    "E_ROUTE_PATH_DISCONNECTED",
-                    format!(
-                        "route {} path edges {} and {} are not connected",
-                        route.id, a.id, b.id
-                    ),
-                    None,
-                    None,
-                ).with_route(route.id).with_edge(a.id));
+                issues.push(
+                    ValidationIssue::error(
+                        "E_ROUTE_PATH_DISCONNECTED",
+                        format!(
+                            "route {} path edges {} and {} are not connected",
+                            route.id, a.id, b.id
+                        ),
+                        None,
+                        None,
+                    )
+                    .with_route(route.id)
+                    .with_edge(a.id),
+                );
             }
         }
 
         let mut seen_turnout = HashSet::new();
         for tp in &route.turnout_positions {
             if yard.turnouts.iter().all(|t| t.id != tp.turnout_id) {
-                issues.push(ValidationIssue::error(
-                    "E_ROUTE_TURNOUT_NOT_FOUND",
-                    format!(
-                        "route {} references unknown turnout {}",
-                        route.id, tp.turnout_id
-                    ),
-                    None,
-                    None,
-                ).with_route(route.id).with_turnout(tp.turnout_id));
+                issues.push(
+                    ValidationIssue::error(
+                        "E_ROUTE_TURNOUT_NOT_FOUND",
+                        format!(
+                            "route {} references unknown turnout {}",
+                            route.id, tp.turnout_id
+                        ),
+                        None,
+                        None,
+                    )
+                    .with_route(route.id)
+                    .with_turnout(tp.turnout_id),
+                );
             }
             if !seen_turnout.insert(tp.turnout_id) {
-                issues.push(ValidationIssue::error(
-                    "E_ROUTE_TURNOUT_DUPLICATE",
-                    format!(
-                        "route {} has duplicate turnout condition {}",
-                        route.id, tp.turnout_id
-                    ),
-                    None,
-                    None,
-                ).with_route(route.id).with_turnout(tp.turnout_id));
+                issues.push(
+                    ValidationIssue::error(
+                        "E_ROUTE_TURNOUT_DUPLICATE",
+                        format!(
+                            "route {} has duplicate turnout condition {}",
+                            route.id, tp.turnout_id
+                        ),
+                        None,
+                        None,
+                    )
+                    .with_route(route.id)
+                    .with_turnout(tp.turnout_id),
+                );
             }
         }
 
         for tc in &route.signal_controls {
             if yard.track_circuits.iter().all(|t| t.id != *tc) {
-                issues.push(ValidationIssue::error(
-                    "E_ROUTE_SIGNAL_CONTROL_NOT_FOUND",
-                    format!("route {} references unknown track circuit {}", route.id, tc),
-                    None,
-                    None,
-                ).with_route(route.id).with_track_circuit(*tc));
+                issues.push(
+                    ValidationIssue::error(
+                        "E_ROUTE_SIGNAL_CONTROL_NOT_FOUND",
+                        format!("route {} references unknown track circuit {}", route.id, tc),
+                        None,
+                        None,
+                    )
+                    .with_route(route.id)
+                    .with_track_circuit(*tc),
+                );
             }
         }
 
@@ -580,35 +665,45 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
             match conflict {
                 RouteConflict::Route { route_id } => {
                     if *route_id == route.id {
-                        issues.push(ValidationIssue::error(
-                            "E_ROUTE_CONFLICT_SELF",
-                            format!("route {} conflicts with itself", route.id),
-                            None,
-                            None,
-                        ).with_route(route.id));
+                        issues.push(
+                            ValidationIssue::error(
+                                "E_ROUTE_CONFLICT_SELF",
+                                format!("route {} conflicts with itself", route.id),
+                                None,
+                                None,
+                            )
+                            .with_route(route.id),
+                        );
                     } else if yard.routes.iter().all(|r| r.id != *route_id) {
-                        issues.push(ValidationIssue::error(
-                            "E_ROUTE_CONFLICT_NOT_FOUND",
-                            format!(
-                                "route {} references unknown conflicting route {}",
-                                route.id, route_id
-                            ),
-                            None,
-                            None,
-                        ).with_route(route.id));
+                        issues.push(
+                            ValidationIssue::error(
+                                "E_ROUTE_CONFLICT_NOT_FOUND",
+                                format!(
+                                    "route {} references unknown conflicting route {}",
+                                    route.id, route_id
+                                ),
+                                None,
+                                None,
+                            )
+                            .with_route(route.id),
+                        );
                     }
                 }
                 RouteConflict::Turnout { turnout_id, .. } => {
                     if yard.turnouts.iter().all(|t| t.id != *turnout_id) {
-                        issues.push(ValidationIssue::error(
-                            "E_ROUTE_CONFLICT_TURNOUT_NOT_FOUND",
-                            format!(
-                                "route {} references unknown conflicting turnout {}",
-                                route.id, turnout_id
-                            ),
-                            None,
-                            None,
-                        ).with_route(route.id).with_turnout(*turnout_id));
+                        issues.push(
+                            ValidationIssue::error(
+                                "E_ROUTE_CONFLICT_TURNOUT_NOT_FOUND",
+                                format!(
+                                    "route {} references unknown conflicting turnout {}",
+                                    route.id, turnout_id
+                                ),
+                                None,
+                                None,
+                            )
+                            .with_route(route.id)
+                            .with_turnout(*turnout_id),
+                        );
                     }
                 }
             }
@@ -617,15 +712,19 @@ pub fn validate_routes(yard: &crate::station_yard::StationYard) -> Vec<Validatio
         if let Some(lock) = &route.approach_lock {
             for tc in &lock.track_circuits {
                 if yard.track_circuits.iter().all(|t| t.id != *tc) {
-                    issues.push(ValidationIssue::error(
-                        "E_ROUTE_APPROACH_LOCK_NOT_FOUND",
-                        format!(
-                            "route {} approach lock references unknown track circuit {}",
-                            route.id, tc
-                        ),
-                        None,
-                        None,
-                    ).with_route(route.id).with_track_circuit(*tc));
+                    issues.push(
+                        ValidationIssue::error(
+                            "E_ROUTE_APPROACH_LOCK_NOT_FOUND",
+                            format!(
+                                "route {} approach lock references unknown track circuit {}",
+                                route.id, tc
+                            ),
+                            None,
+                            None,
+                        )
+                        .with_route(route.id)
+                        .with_track_circuit(*tc),
+                    );
                 }
             }
         }

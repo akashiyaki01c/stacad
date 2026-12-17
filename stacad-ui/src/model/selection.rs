@@ -15,7 +15,10 @@ impl Selection {
     pub fn label(&self) -> String {
         match *self {
             Selection::Alignment { id } => format!("Alignment #{id}"),
-            Selection::AlignmentPoint { alignment_id, point_id } => {
+            Selection::AlignmentPoint {
+                alignment_id,
+                point_id,
+            } => {
                 format!("IP #{point_id} (Alignment #{alignment_id})")
             }
             Selection::Node { id } => format!("Node #{id}"),

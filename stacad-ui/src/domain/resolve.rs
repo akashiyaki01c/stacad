@@ -63,7 +63,12 @@ fn resolve_yard(_project: &AlignmentProject, yard: &StationYard) -> ResolvedProj
     let turnout_geometries = yard
         .turnouts
         .iter()
-        .map(|t| (t.id, t.geometry_with_topology(&yard.topology, JAPANESE_GAUGE_M)))
+        .map(|t| {
+            (
+                t.id,
+                t.geometry_with_topology(&yard.topology, JAPANESE_GAUGE_M),
+            )
+        })
         .collect();
 
     let mut node_positions = HashMap::new();
@@ -88,7 +93,10 @@ fn resolve_yard(_project: &AlignmentProject, yard: &StationYard) -> ResolvedProj
     }
 }
 
-fn resolve_signal_position(yard: &StationYard, sig: &stacad_types::signal::Signal) -> Option<Point2> {
+fn resolve_signal_position(
+    yard: &StationYard,
+    sig: &stacad_types::signal::Signal,
+) -> Option<Point2> {
     let edge = yard.topology.edge(sig.location.edge_id)?;
     let alignment_id = edge.alignment_id?;
     let alignment = yard.alignments.iter().find(|a| a.id == alignment_id)?;
@@ -102,7 +110,10 @@ fn err_to_string(e: GeometryError) -> String {
     e.to_string()
 }
 
-pub fn compute_bounds(project: &AlignmentProject, resolved: &ResolvedProject) -> Option<(f64, f64, f64, f64)> {
+pub fn compute_bounds(
+    project: &AlignmentProject,
+    resolved: &ResolvedProject,
+) -> Option<(f64, f64, f64, f64)> {
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
@@ -166,7 +177,9 @@ pub fn sample_segment_points_pub(
 ) -> Vec<Point2> {
     let steps = match seg {
         stacad_types::alignment::AlignmentSegment::Line { .. } => 1usize,
-        stacad_types::alignment::AlignmentSegment::Arc { delta_angle_rad, .. } => {
+        stacad_types::alignment::AlignmentSegment::Arc {
+            delta_angle_rad, ..
+        } => {
             ((delta_angle_rad.abs() / (std::f64::consts::PI / 36.0)).ceil() as usize).clamp(2, 360)
         }
         stacad_types::alignment::AlignmentSegment::Transition(t) => {
@@ -194,7 +207,10 @@ pub fn alignment_by_id<'a>(project: &'a AlignmentProject, id: u32) -> Option<&'a
     })
 }
 
-pub fn alignment_by_id_mut<'a>(project: &'a mut AlignmentProject, id: u32) -> Option<&'a mut Alignment> {
+pub fn alignment_by_id_mut<'a>(
+    project: &'a mut AlignmentProject,
+    id: u32,
+) -> Option<&'a mut Alignment> {
     if let Some(a) = project.alignments.iter_mut().find(|a| a.id == id) {
         return Some(a);
     }

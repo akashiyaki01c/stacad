@@ -28,8 +28,10 @@ fn setup_custom_fonts(ctx: &eframe::egui::Context) {
     // 日本語フォント（可変ウェイト）を追加
     fonts.font_data.insert(
         "noto_sans_jp".to_owned(),
-        eframe::egui::FontData::from_static(include_bytes!("./assets/NotoSansJP-VariableFont_wght.ttf"))
-            .into(),
+        eframe::egui::FontData::from_static(include_bytes!(
+            "./assets/NotoSansJP-VariableFont_wght.ttf"
+        ))
+        .into(),
     );
 
     // フォントファミリーに追加
