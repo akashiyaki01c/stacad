@@ -945,16 +945,14 @@ impl StacadApp {
             return Err("yard required".into());
         }
         let mut created_nodes: Vec<stacad_types::topology::Node> = Vec::new();
-        let from_node = self.resolve_or_create_endpoint(from, &mut created_nodes)?;
-        let to_node = self.resolve_or_create_endpoint(to, &mut created_nodes)?;
+        let (from_node, x1, y1) = self.resolve_or_create_endpoint(from, &mut created_nodes)?;
+        let (to_node, x2, y2) = self.resolve_or_create_endpoint(to, &mut created_nodes)?;
         if from_node == to_node {
             return Err("始点と終点が同じNodeです".into());
         }
         let yard = self.document.project.yard.as_ref().unwrap();
         let edge_id = ids::next_edge_id(yard);
         let alignment_id = ids::next_alignment_id(&self.document.project);
-        let (x1, y1) = self.node_xy(from_node).ok_or("始点座標が解決できません")?;
-        let (x2, y2) = self.node_xy(to_node).ok_or("終点座標が解決できません")?;
         let len = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt().max(1.0);
 
         for node in created_nodes {
@@ -1035,9 +1033,12 @@ impl StacadApp {
         &self,
         ep: EndpointPick,
         created: &mut Vec<stacad_types::topology::Node>,
-    ) -> Result<u32, String> {
+    ) -> Result<(u32, f64, f64), String> {
         match ep {
-            EndpointPick::Node(id) => Ok(id),
+            EndpointPick::Node(id) => {
+                let (x, y) = self.node_xy(id).ok_or("選択したNodeの座標が解決できません")?;
+                Ok((id, x, y))
+            }
             EndpointPick::NewPoint { x_m, y_m } => {
                 let yard = self.document.project.yard.as_ref().ok_or("yard required")?;
                 let mut id = ids::next_node_id(yard);
@@ -1055,7 +1056,7 @@ impl StacadApp {
                     )),
                     name: Some(format!("Node {id}")),
                 });
-                Ok(id)
+                Ok((id, x_m, y_m))
             }
         }
     }

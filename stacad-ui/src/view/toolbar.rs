@@ -81,6 +81,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
         }
         ui.separator();
         ui.label("ツール:");
+        let prev_tool = app.tool;
         ui.selectable_value(&mut app.tool, ToolMode::Select, "選択");
         ui.selectable_value(&mut app.tool, ToolMode::PlaceTurnout, "分岐器配置");
         ui.selectable_value(&mut app.tool, ToolMode::ConnectTrack, "線路作成");
@@ -91,6 +92,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             app.pending_connect_from = None;
         }
         app.route_edit_mode = app.tool == ToolMode::RouteEdit;
+        if prev_tool != app.tool {
+            app.status = Some(match app.tool {
+                ToolMode::Select => "選択モード".to_string(),
+                ToolMode::PlaceTurnout => "分岐器配置: キャンバスをクリックして配置".to_string(),
+                ToolMode::ConnectTrack => "線路作成: 始点（分岐器ポート/端点/空白）をクリック".to_string(),
+                ToolMode::PlaceSignal => "信号配置: 線路(Edge)をクリック".to_string(),
+                ToolMode::PlaceTrackCircuit => "軌道回路: 線路(Edge)をクリック".to_string(),
+                ToolMode::RouteEdit => "進路編集: 進路を選択してEdgeを順にクリック".to_string(),
+            });
+        }
         ui.separator();
         ui.menu_button("表示", |ui| {
             ui.checkbox(&mut app.display.show_grid, "グリッド");
