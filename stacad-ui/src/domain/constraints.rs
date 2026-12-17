@@ -42,7 +42,9 @@ pub fn enforce_turnout_angles(doc: &mut ProjectDocument) -> Result<usize, String
                 continue;
             };
             let actual = tan.y.atan2(tan.x);
-            if angle_diff(actual, boundary.heading_rad) <= TOL_RAD {
+            let needs_angle_fix = angle_diff(actual, boundary.heading_rad) > TOL_RAD;
+            let needs_line_fix = boundary_point_off_line(yard, boundary, &built);
+            if !needs_angle_fix && !needs_line_fix {
                 continue;
             }
             if apply_boundary(yard, boundary, &built) {
@@ -129,6 +131,66 @@ fn apply_boundary(
         return false;
     }
     changed
+}
+
+fn boundary_point_off_line(
+    yard: &StationYard,
+    boundary: &TurnoutBoundary,
+    built: &[stacad_types::alignment::BuiltAlignment],
+) -> bool {
+    let Some(b) = built
+        .iter()
+        .find(|b| b.alignment_id == boundary.alignment_id)
+    else {
+        return false;
+    };
+    let Some((start_node, end_node)) = alignment_endpoint_nodes(yard, boundary.alignment_id) else {
+        return false;
+    };
+    let at_start = (boundary.kp_m - b.start_kp_m()).abs() <= (b.end_kp_m() - boundary.kp_m).abs();
+    let origin = xy(boundary.position);
+    let dir = (boundary.heading_rad.cos(), boundary.heading_rad.sin());
+
+    let mut off = false;
+    if let Some(alignment) = yard
+        .alignments
+        .iter()
+        .find(|a| a.id == boundary.alignment_id)
+    {
+        if alignment.points.is_empty() {
+            let opposite = if at_start { end_node } else { start_node };
+            let near = if at_start { start_node } else { end_node };
+            off |= node_off_line(yard, opposite, origin, dir);
+            off |= node_off_line(yard, near, origin, dir);
+        } else {
+            let idx = if at_start {
+                0
+            } else {
+                alignment.points.len() - 1
+            };
+            let p = &alignment.points[idx];
+            let projected = project((p.x_m, p.y_m), origin, dir);
+            off |= (projected.0 - p.x_m).abs() > 1e-6 || (projected.1 - p.y_m).abs() > 1e-6;
+            let near = if at_start { start_node } else { end_node };
+            off |= node_off_line(yard, near, origin, dir);
+        }
+    }
+    off
+}
+
+fn node_off_line(yard: &StationYard, node_id: u32, origin: (f64, f64), dir: (f64, f64)) -> bool {
+    if turnout_owner_of_node(yard, node_id).is_some() {
+        return false;
+    }
+    let Some(node) = yard.topology.nodes.iter().find(|n| n.id == node_id) else {
+        return false;
+    };
+    let Some(pos) = node.position else {
+        return false;
+    };
+    let (x, y) = xy(pos);
+    let projected = project((x, y), origin, dir);
+    (projected.0 - x).abs() > 1e-6 || (projected.1 - y).abs() > 1e-6
 }
 
 fn project_node(yard: &mut StationYard, node_id: u32, origin: (f64, f64), dir: (f64, f64)) -> bool {
@@ -273,6 +335,27 @@ mod tests {
         assert!(angle_issues(&doc) > 0);
 
         enforce_turnout_angles(&mut doc).unwrap();
+        assert_eq!(angle_issues(&doc), 0);
+    }
+
+    #[test]
+    fn moving_constrained_ip_by_x_keeps_boundary_angle() {
+        let mut doc = sample_doc();
+        assert_eq!(angle_issues(&doc), 0);
+        // alignment 1 の先頭IP(id=2)は turnout 1 common 境界に拘束される
+        let p = doc.project.yard.as_ref().unwrap().alignments[0].points[0].clone();
+        crate::domain::edit::apply(
+            &mut doc,
+            crate::domain::edit::EditCommand::MovePoint {
+                alignment_id: 1,
+                point_id: p.id,
+                x_m: p.x_m + 10.0,
+                y_m: p.y_m,
+            },
+        )
+        .unwrap();
+        // 手動移動直後は不整合になりうるが、拘束適用で解消される
+        let _ = enforce_turnout_angles(&mut doc).unwrap();
         assert_eq!(angle_issues(&doc), 0);
     }
 }
