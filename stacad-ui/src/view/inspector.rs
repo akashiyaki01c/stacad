@@ -92,17 +92,29 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let Some(mut p) = a.points.into_iter().find(|p| p.id == point_id) else {
                 return;
             };
+            let constraint = crate::domain::constraints::alignment_point_constraint_line(
+                &app.document,
+                alignment_id,
+                point_id,
+            );
+            if constraint.is_some() {
+                ui.colored_label(
+                    egui::Color32::from_rgb(180, 90, 0),
+                    "分岐器境界に拘束: X/Y を変更すると接線方向に沿って追従します",
+                );
+            }
             // 毎フレームcloneするため、変更はここで即時保存しないとDragValueの操作が蓄積されない。
             let mut changed = false;
+            let mut x_changed = false;
+            let mut y_changed = false;
             changed |= ui
                 .add(egui::DragValue::new(&mut p.id).prefix("id ").speed(1.0))
                 .changed();
-            changed |= ui
-                .add(egui::DragValue::new(&mut p.x_m).prefix("x_m ").speed(0.1))
-                .changed();
-            changed |= ui
-                .add(egui::DragValue::new(&mut p.y_m).prefix("y_m ").speed(0.1))
-                .changed();
+            let x_resp = ui.add(egui::DragValue::new(&mut p.x_m).prefix("x_m ").speed(0.1));
+            let y_resp = ui.add(egui::DragValue::new(&mut p.y_m).prefix("y_m ").speed(0.1));
+            x_changed = x_resp.changed();
+            y_changed = y_resp.changed();
+            changed |= x_changed || y_changed;
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut p.radius_m)
@@ -119,7 +131,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         .range(0.0..=100000.0),
                 )
                 .changed();
-            ui.label("変更は即時反映されます（分岐器境界に拘束される点は角度を維持するよう自動補正されます）");
+            ui.label("変更は即時反映されます");
+            if (x_changed || y_changed) && !(x_changed && y_changed) {
+                if let Some((origin, dir)) = constraint {
+                    let (nx, ny) = crate::domain::constraints::snap_to_constraint_line(
+                        p.x_m, p.y_m, origin, dir, x_changed, y_changed,
+                    );
+                    p.x_m = nx;
+                    p.y_m = ny;
+                }
+            }
             if changed {
                 let new_id = p.id;
                 app.apply_edit(EditCommand::SetPoint {

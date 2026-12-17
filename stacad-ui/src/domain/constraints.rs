@@ -358,4 +358,71 @@ mod tests {
         let _ = enforce_turnout_angles(&mut doc).unwrap();
         assert_eq!(angle_issues(&doc), 0);
     }
+
+    #[test]
+    fn snap_to_constraint_line_preserves_changed_axis() {
+        let origin = (0.0, 0.0);
+        let dir = (1.0 / 2.0_f64.sqrt(), 1.0 / 2.0_f64.sqrt()); // 45deg
+        // Xを固定して動かした場合、Yが追従
+        let (x, y) = snap_to_constraint_line(10.0, 0.0, origin, dir, true, false);
+        assert!((x - 10.0).abs() < 1e-9);
+        assert!((y - 10.0).abs() < 1e-9);
+        // Yを固定
+        let (x, y) = snap_to_constraint_line(0.0, 5.0, origin, dir, false, true);
+        assert!((y - 5.0).abs() < 1e-9);
+        assert!((x - 5.0).abs() < 1e-9);
+    }
+}
+
+/// 分岐器境界に拘束されるAlignment端点IPの拘束線を返す。
+pub fn alignment_point_constraint_line(
+    doc: &ProjectDocument,
+    alignment_id: u32,
+    point_id: u32,
+) -> Option<((f64, f64), (f64, f64))> {
+    let yard = doc.project.yard.as_ref()?;
+    let alignment = yard.alignments.iter().find(|a| a.id == alignment_id)?;
+    if alignment.points.is_empty() {
+        return None;
+    }
+    let is_start = alignment.points.first().is_some_and(|p| p.id == point_id);
+    let is_end = alignment.points.last().is_some_and(|p| p.id == point_id);
+    if !is_start && !is_end {
+        return None;
+    }
+    let built = yard.built_alignments().ok()?;
+    let b = built.iter().find(|b| b.alignment_id == alignment_id)?;
+    let kp = if is_start {
+        b.start_kp_m()
+    } else {
+        b.end_kp_m()
+    };
+    let boundary = turnout_boundaries(yard)
+        .into_iter()
+        .find(|bd| bd.alignment_id == alignment_id && (bd.kp_m - kp).abs() < 1e-6)?;
+    let (ox, oy) = xy(boundary.position);
+    let dir = (boundary.heading_rad.cos(), boundary.heading_rad.sin());
+    Some(((ox, oy), dir))
+}
+
+/// 拘束線上に点を載せる。編集された軸を優先してもう一方を追従させる。
+pub fn snap_to_constraint_line(
+    x_m: f64,
+    y_m: f64,
+    origin: (f64, f64),
+    dir: (f64, f64),
+    preserve_x: bool,
+    preserve_y: bool,
+) -> (f64, f64) {
+    let dx = dir.0;
+    let dy = dir.1;
+    if preserve_x && !preserve_y && dx.abs() > 1e-9 {
+        let t = (x_m - origin.0) / dx;
+        return (x_m, origin.1 + dy * t);
+    }
+    if preserve_y && !preserve_x && dy.abs() > 1e-9 {
+        let t = (y_m - origin.1) / dy;
+        return (origin.0 + dx * t, y_m);
+    }
+    project((x_m, y_m), origin, dir)
 }
