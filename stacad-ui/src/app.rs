@@ -1014,6 +1014,7 @@ impl StacadApp {
         };
         edit::apply(&mut self.document, edit::EditCommand::AddEdge(edge))?;
         let adjusted = constraints::enforce_turnout_angles(&mut self.document).unwrap_or(0);
+        self.document.dirty = true;
         self.refresh_resolved();
         self.run_validation();
         self.selection = Some(Selection::Edge { id: edge_id });
