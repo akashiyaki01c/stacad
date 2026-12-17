@@ -26,36 +26,94 @@ pub const JAPANESE_GAUGE_M: f64 = 1.067;
 pub struct TurnoutGeometry {
     /// 共通端（トウ）：`Turnout::position`
     pub common: Point2,
-    /// 定位端（直進側のヒール）
+    /// 定位側（normal）端
     pub normal: Point2,
-    /// 反位端（分岐側のヒール = クロッシング）
+    /// 反位側（reverse）端
     pub reverse: Point2,
-    /// 交叉角 θ [rad]
+    /// 交叉角 θ [rad]（総角度）
     pub crossing_angle_rad: f64,
-    /// 分岐側曲線半径 R [m]
-    pub branch_radius_m: f64,
-    /// 分岐曲線の中心
-    pub branch_center: Point2,
-    /// 分岐曲線の開始半径角 [rad]
-    pub branch_start_angle_rad: f64,
-    /// 分岐曲線の中心角（符号付き）[rad]
-    pub branch_delta_rad: f64,
-    /// 共通端からクロッシングまでの距離 [m]
-    pub length_m: f64,
-    /// 分岐方向: +1 = 左（ccw）, -1 = 右（cw）
+    /// 定位側の角度 θ_n [rad]（0 なら直進）
+    pub normal_angle_rad: f64,
+    /// 反位側の角度 θ_r [rad]
+    pub reverse_angle_rad: f64,
+    /// 定位側曲線半径 R_n [m]（直進時は無限大扱いのため 0）
+    pub normal_radius_m: f64,
+    /// 反位側曲線半径 R_r [m]
+    pub reverse_radius_m: f64,
+    /// 定位側曲線の中心（直進時は未使用）
+    pub normal_center: Point2,
+    /// 反位側曲線の中心
+    pub reverse_center: Point2,
+    /// 定位側曲線の開始半径角 [rad]
+    pub normal_start_angle_rad: f64,
+    /// 反位側曲線の開始半径角 [rad]
+    pub reverse_start_angle_rad: f64,
+    /// 定位側曲線の中心角（符号付き）[rad]
+    pub normal_delta_rad: f64,
+    /// 反位側曲線の中心角（符号付き）[rad]
+    pub reverse_delta_rad: f64,
+    /// 共通端から定位側端までの距離（直進方向投影）[m]
+    pub normal_length_m: f64,
+    /// 共通端から反位側端までの距離（直進方向投影）[m]
+    pub reverse_length_m: f64,
+    /// 分岐方向: +1 = 反位側が左（ccw）, -1 = 反位側が右（cw）
     pub branch_side: f64,
 }
 
 impl TurnoutGeometry {
-    /// 分岐曲線上の点（t=0: 共通端, t=1: 反位端）
-    pub fn branch_point_at(&self, t: f64) -> Point2 {
-        let angle = self.branch_start_angle_rad + self.branch_delta_rad * t.clamp(0.0, 1.0);
-        self.branch_center
-            + Vector2::new(
-                Length::new::<meter>(self.branch_radius_m * angle.cos()),
-                Length::new::<meter>(self.branch_radius_m * angle.sin()),
-            )
+    /// 反位側分岐曲線上の点（t=0: 共通端, t=1: 反位端）
+    pub fn reverse_point_at(&self, t: f64) -> Point2 {
+        arc_point_at(
+            self.common,
+            self.reverse_center,
+            self.reverse_radius_m,
+            self.reverse_start_angle_rad,
+            self.reverse_delta_rad,
+            t,
+        )
     }
+
+    /// 定位側曲線上の点（t=0: 共通端, t=1: 定位端）。片開きでは直線。
+    pub fn normal_point_at(&self, t: f64) -> Point2 {
+        if self.normal_angle_rad.abs() <= 1e-12 || self.normal_radius_m <= 0.0 {
+            lerp_point(self.common, self.normal, t)
+        } else {
+            arc_point_at(
+                self.common,
+                self.normal_center,
+                self.normal_radius_m,
+                self.normal_start_angle_rad,
+                self.normal_delta_rad,
+                t,
+            )
+        }
+    }
+
+    /// 互換: 反位側分岐曲線上の点（t=0: 共通端, t=1: 反位端）
+    pub fn branch_point_at(&self, t: f64) -> Point2 {
+        self.reverse_point_at(t)
+    }
+}
+
+fn lerp_point(a: Point2, b: Point2, t: f64) -> Point2 {
+    let t = t.clamp(0.0, 1.0);
+    a + (b - a) * t
+}
+
+fn arc_point_at(
+    _common: Point2,
+    center: Point2,
+    radius_m: f64,
+    start_angle_rad: f64,
+    delta_rad: f64,
+    t: f64,
+) -> Point2 {
+    let angle = start_angle_rad + delta_rad * t.clamp(0.0, 1.0);
+    center
+        + Vector2::new(
+            Length::new::<meter>(radius_m * angle.cos()),
+            Length::new::<meter>(radius_m * angle.sin()),
+        )
 }
 
 /// 分岐器を表す構造体
@@ -87,26 +145,26 @@ impl Turnout {
         2.0 * (1.0 / (2.0 * self.number)).asin()
     }
 
-    /// 分岐側曲線半径 R [m]。
+    /// 分岐側曲線半径 R [m]（片開き/反位側の代表値）。
     /// `R = G (1/(1-cos θ) - 1/2)`（図書 03-senro-chushin.typ より）。
     pub fn branch_radius_m(&self, gauge_m: f64) -> f64 {
         let theta = self.crossing_angle_rad();
-        gauge_m * (1.0 / (1.0 - theta.cos()) - 0.5)
+        branch_radius_for_angle(gauge_m, theta, 1.0, theta)
     }
 
     /// 分岐器の幾何を計算する。
     ///
     /// `branch_side`: +1 = 左分岐（ccw）, -1 = 右分岐（cw）。
     /// `position` を共通端（トウ）、`angle` を直進方向として扱う。
+    /// `branch_ratio` は反位側の角度割合（1.0=片開き、0.5=両開き）。
     pub fn geometry(&self, gauge_m: f64, branch_side: f64) -> TurnoutGeometry {
         let side = if branch_side >= 0.0 { 1.0 } else { -1.0 };
         let theta = self.crossing_angle_rad();
-        let r = self.branch_radius_m(gauge_m);
+        let ratio = self.branch_ratio.clamp(1e-6, 1.0);
+        let theta_reverse = theta * ratio;
+        let theta_normal = theta * (1.0 - ratio);
         let alpha = self.angle;
 
-        // 共通端から見た分岐曲線端点（ローカル座標）
-        let local_x = r * theta.sin();
-        let local_y = side * r * (1.0 - theta.cos());
         let cos_a = alpha.cos();
         let sin_a = alpha.sin();
         let to_global = |x: f64, y: f64| {
@@ -117,27 +175,47 @@ impl Turnout {
                 )
         };
 
-        let reverse = to_global(local_x, local_y);
-        // クロッシングは直進中心線上、共通端から R sin θ の位置
-        let normal = to_global(local_x, 0.0);
-
-        // 分岐曲線の中心：共通端から直進方向の左右法線へ R
-        let center_local_x = 0.0;
-        let center_local_y = side * r;
-        let branch_center = to_global(center_local_x, center_local_y);
-        let branch_start_angle_rad = alpha - side * PI / 2.0;
-        let branch_delta_rad = side * theta;
+        // reverse side (+side)
+        let (
+            reverse,
+            reverse_radius_m,
+            reverse_center,
+            reverse_start_angle_rad,
+            reverse_delta_rad,
+            reverse_length_m,
+        ) = side_geometry(gauge_m, theta, theta_reverse, alpha, side, side, to_global);
+        // normal side (-side) : ratio==1 means straight
+        let (
+            mut normal,
+            normal_radius_m,
+            normal_center,
+            normal_start_angle_rad,
+            normal_delta_rad,
+            mut normal_length_m,
+        ) = side_geometry(gauge_m, theta, theta_normal, alpha, -side, side, to_global);
+        if theta_normal.abs() <= 1e-12 {
+            // 片開き: 定位側は直進。クロッシング位置は反位側と同じ投影距離にそろえる。
+            normal_length_m = reverse_length_m;
+            normal = to_global(normal_length_m, 0.0);
+        }
 
         TurnoutGeometry {
             common: self.position,
             normal,
             reverse,
             crossing_angle_rad: theta,
-            branch_radius_m: r,
-            branch_center,
-            branch_start_angle_rad,
-            branch_delta_rad,
-            length_m: local_x,
+            normal_angle_rad: theta_normal,
+            reverse_angle_rad: theta_reverse,
+            normal_radius_m,
+            reverse_radius_m,
+            normal_center,
+            reverse_center,
+            normal_start_angle_rad,
+            reverse_start_angle_rad,
+            normal_delta_rad,
+            reverse_delta_rad,
+            normal_length_m,
+            reverse_length_m,
             branch_side: side,
         }
     }
@@ -180,4 +258,45 @@ impl Turnout {
 
 fn xy(p: Point2) -> (f64, f64) {
     (p.x.get::<meter>(), p.y.get::<meter>())
+}
+
+/// 図書(分岐器)の式:
+/// R_s = G * (theta_s/(theta_s+theta_b)) * (1/(1-cos(theta_s)) - 1/2)
+/// ここでは theta_b は反対側角、theta = theta_s + theta_b。
+fn branch_radius_for_angle(gauge_m: f64, theta_total: f64, side_angle: f64, _unused: f64) -> f64 {
+    if side_angle.abs() <= 1e-12 {
+        return 0.0;
+    }
+    let factor = side_angle / theta_total.max(1e-12);
+    gauge_m * factor * (1.0 / (1.0 - side_angle.cos()) - 0.5)
+}
+
+fn side_geometry<F>(
+    gauge_m: f64,
+    theta_total: f64,
+    side_angle: f64,
+    alpha: f64,
+    side_sign: f64, // +1 left, -1 right
+    _branch_side: f64,
+    to_global: F,
+) -> (Point2, f64, Point2, f64, f64, f64)
+where
+    F: Fn(f64, f64) -> Point2,
+{
+    if side_angle.abs() <= 1e-12 {
+        // straight side: keep endpoint on the same crossing x as reverse side.
+        // x is determined by reverse side; caller adjusts? we'll compute with theta_total as projection.
+        let x = 0.0;
+        let p = to_global(x, 0.0);
+        return (p, 0.0, p, alpha, 0.0, x);
+    }
+
+    let r = branch_radius_for_angle(gauge_m, theta_total, side_angle, theta_total - side_angle);
+    let local_x = r * side_angle.sin();
+    let local_y = side_sign * r * (1.0 - side_angle.cos());
+    let end = to_global(local_x, local_y);
+    let center = to_global(0.0, side_sign * r);
+    let start_angle = alpha - side_sign * PI / 2.0;
+    let delta = side_sign * side_angle;
+    (end, r, center, start_angle, delta, local_x)
 }

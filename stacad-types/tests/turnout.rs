@@ -54,12 +54,19 @@ fn eight_turnout_geometry_matches_diagram_book() {
     let g = t.geometry(JAPANESE_GAUGE_M, 1.0);
 
     assert!((g.crossing_angle_rad - theta).abs() < 1e-12);
-    assert!((g.branch_radius_m - radius).abs() < 1e-9);
+    assert!((g.reverse_radius_m - radius).abs() < 1e-9);
+    assert!((g.normal_radius_m).abs() < 1e-9);
+    assert!((g.reverse_angle_rad - theta).abs() < 1e-12);
+    assert!((g.normal_angle_rad).abs() < 1e-12);
     assert_xy(g.common, (-dx, -dy));
     assert_xy(g.normal, (0.0, -dy));
     assert_xy(g.reverse, (0.0, 0.0));
 
-    assert_xy(g.branch_point_at(0.0), (-dx, -dy));
+    assert_xy(g.reverse_point_at(0.0), (-dx, -dy));
+    assert_xy(g.reverse_point_at(1.0), (0.0, 0.0));
+    assert_xy(g.normal_point_at(0.0), (-dx, -dy));
+    assert_xy(g.normal_point_at(1.0), (0.0, -dy));
+    // compat
     assert_xy(g.branch_point_at(1.0), (0.0, 0.0));
 }
 
@@ -97,4 +104,32 @@ fn turnout_geometry_uses_topology_to_infer_branch_side() {
     let g = t.geometry_with_topology(&topology, JAPANESE_GAUGE_M);
     assert_xy(g.reverse, (0.0, 0.0));
     assert_xy(g.normal, (0.0, dy));
+}
+
+#[test]
+fn symmetrical_turnout_splits_angle_by_branch_ratio() {
+    let t = Turnout {
+        id: 3,
+        position: p(0.0, 0.0),
+        angle: 0.0,
+        number: 8.0,
+        branch_ratio: 0.5,
+        ports: None,
+        branch_side: Some(1.0),
+    };
+    let g = t.geometry(JAPANESE_GAUGE_M, 1.0);
+    let theta = t.crossing_angle_rad();
+    assert!((g.reverse_angle_rad - theta * 0.5).abs() < 1e-12);
+    assert!((g.normal_angle_rad - theta * 0.5).abs() < 1e-12);
+    // symmetrical: both sides should be mirror around x axis
+    let (nx, ny) = xy(g.normal);
+    let (rx, ry) = xy(g.reverse);
+    assert!((nx - rx).abs() < 1e-9);
+    assert!((ny + ry).abs() < 1e-9);
+    assert!(g.normal_radius_m > 0.0);
+    assert!(g.reverse_radius_m > 0.0);
+    assert!((g.normal_radius_m - g.reverse_radius_m).abs() < 1e-9);
+    // endpoints lie on their respective arcs
+    assert_xy(g.normal_point_at(1.0), (nx, ny));
+    assert_xy(g.reverse_point_at(1.0), (rx, ry));
 }

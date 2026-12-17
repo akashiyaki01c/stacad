@@ -31,12 +31,17 @@ pub fn turnout_boundaries(yard: &StationYard) -> Vec<TurnoutBoundary> {
         let g = turnout.geometry_with_topology(&yard.topology, JAPANESE_GAUGE_M);
         let checks = [
             ("common", ports.common, g.common, turnout.angle),
-            ("normal", ports.normal, g.normal, turnout.angle),
+            (
+                "normal",
+                ports.normal,
+                g.normal,
+                turnout.angle + g.normal_delta_rad,
+            ),
             (
                 "reverse",
                 ports.reverse,
                 g.reverse,
-                turnout.angle + g.branch_delta_rad,
+                turnout.angle + g.reverse_delta_rad,
             ),
         ];
 

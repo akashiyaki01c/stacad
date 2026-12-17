@@ -427,9 +427,9 @@ fn render_svg(
 
     // 分岐器（分岐器自身が計算した曲線を描画）
     for (idx, geom) in turnout_geometries.iter().enumerate() {
-        let points: Vec<String> = (0..=24)
+        let reverse_points: Vec<String> = (0..=24)
             .map(|i| {
-                let p = geom.branch_point_at(i as f64 / 24.0);
+                let p = geom.reverse_point_at(i as f64 / 24.0);
                 let (u, v) = to_canvas_m(p, canvas);
                 format!("{},{}", fmt_num(u), fmt_num(v))
             })
@@ -437,18 +437,35 @@ fn render_svg(
         writeln!(
             s,
             "<polyline points=\"{}\" fill=\"none\" stroke=\"#e65100\" stroke-width=\"1.8\"/>",
-            points.join(" ")
+            reverse_points.join(" ")
         )
         .unwrap();
 
-        // 直進側（common -> normal）
-        let (cu, cv) = to_canvas_m(geom.common, canvas);
-        let (nu, nv) = to_canvas_m(geom.normal, canvas);
-        writeln!(
-            s,
-            "<line x1=\"{cu}\" y1=\"{cv}\" x2=\"{nu}\" y2=\"{nv}\" stroke=\"#e65100\" stroke-width=\"1.8\"/>"
-        )
-        .unwrap();
+        if geom.normal_angle_rad.abs() <= 1e-12 {
+            // 片開き: 定位側は直線（common -> normal）
+            let (cu, cv) = to_canvas_m(geom.common, canvas);
+            let (nu, nv) = to_canvas_m(geom.normal, canvas);
+            writeln!(
+                s,
+                "<line x1=\"{cu}\" y1=\"{cv}\" x2=\"{nu}\" y2=\"{nv}\" stroke=\"#e65100\" stroke-width=\"1.8\"/>"
+            )
+            .unwrap();
+        } else {
+            // 両開き/振分: 定位側も曲線
+            let normal_points: Vec<String> = (0..=24)
+                .map(|i| {
+                    let p = geom.normal_point_at(i as f64 / 24.0);
+                    let (u, v) = to_canvas_m(p, canvas);
+                    format!("{},{}", fmt_num(u), fmt_num(v))
+                })
+                .collect();
+            writeln!(
+                s,
+                "<polyline points=\"{}\" fill=\"none\" stroke=\"#e65100\" stroke-width=\"1.8\"/>",
+                normal_points.join(" ")
+            )
+            .unwrap();
+        }
 
         for (label, p) in [("C", geom.common), ("N", geom.normal), ("R", geom.reverse)] {
             let (u, v) = to_canvas_m(p, canvas);

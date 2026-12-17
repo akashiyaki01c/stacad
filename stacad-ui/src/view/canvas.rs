@@ -139,21 +139,32 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let selected = app.selection == Some(Selection::Turnout { id: *id });
             let color = egui::Color32::from_rgb(230, 120, 30);
             let w = if selected { 3.0_f32 } else { 2.0_f32 };
-            let mut pts = Vec::new();
+            let mut reverse_pts = Vec::new();
             for i in 0..=24 {
-                pts.push(
+                reverse_pts.push(
                     app.viewport
-                        .world_point_to_screen(rect, g.branch_point_at(i as f64 / 24.0)),
+                        .world_point_to_screen(rect, g.reverse_point_at(i as f64 / 24.0)),
                 );
             }
-            painter.add(egui::Shape::line(pts, egui::Stroke::new(w, color)));
-            painter.line_segment(
-                [
-                    app.viewport.world_point_to_screen(rect, g.common),
-                    app.viewport.world_point_to_screen(rect, g.normal),
-                ],
-                egui::Stroke::new(w, color),
-            );
+            painter.add(egui::Shape::line(reverse_pts, egui::Stroke::new(w, color)));
+            if g.normal_angle_rad.abs() <= 1e-12 {
+                painter.line_segment(
+                    [
+                        app.viewport.world_point_to_screen(rect, g.common),
+                        app.viewport.world_point_to_screen(rect, g.normal),
+                    ],
+                    egui::Stroke::new(w, color),
+                );
+            } else {
+                let mut normal_pts = Vec::new();
+                for i in 0..=24 {
+                    normal_pts.push(
+                        app.viewport
+                            .world_point_to_screen(rect, g.normal_point_at(i as f64 / 24.0)),
+                    );
+                }
+                painter.add(egui::Shape::line(normal_pts, egui::Stroke::new(w, color)));
+            }
             for p in [g.common, g.normal, g.reverse] {
                 painter.circle_filled(app.viewport.world_point_to_screen(rect, p), 3.0, color);
             }
@@ -406,7 +417,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         app.place_signal_on_edge(id, wx, wy);
                     } else if let Some(sel) = hit {
                         app.selection = Some(sel);
-                        app.status = Some("信号配置: 線路(Edge)をクリックしてください（既存要素を選択しました）".to_string());
+                        app.status = Some(
+                            "信号配置: 線路(Edge)をクリックしてください（既存要素を選択しました）"
+                                .to_string(),
+                        );
                     } else {
                         app.status = Some("信号配置: 線路(Edge)をクリックしてください".to_string());
                     }
@@ -419,7 +433,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         app.selection = Some(sel);
                         app.status = Some("軌道回路配置: 線路(Edge)をクリックしてください（既存要素を選択しました）".to_string());
                     } else {
-                        app.status = Some("軌道回路配置: 線路(Edge)をクリックしてください".to_string());
+                        app.status =
+                            Some("軌道回路配置: 線路(Edge)をクリックしてください".to_string());
                     }
                     return;
                 }
