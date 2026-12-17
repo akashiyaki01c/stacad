@@ -21,6 +21,17 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
     ui.label(sel.label());
     ui.separator();
 
+    if app.display.ui_mode == crate::model::display::UiMode::Standard
+        && matches!(sel, Selection::Node { .. } | Selection::Edge { .. } | Selection::Port { .. })
+    {
+        ui.label("この要素は詳細モードで編集できます（Node/Edge/Port は内部モデルです）。");
+        if ui.button("詳細モードに切り替え").clicked() {
+            app.display.ui_mode = crate::model::display::UiMode::Detail;
+            app.display.show_nodes = true;
+        }
+        return;
+    }
+
     match sel {
         Selection::Alignment { id } => {
             let Some(mut a) = resolve::alignment_by_id(&app.document.project, id).cloned() else { return; };
