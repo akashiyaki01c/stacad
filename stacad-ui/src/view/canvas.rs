@@ -394,12 +394,19 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let hit = hit_test(app, rect, pointer);
             match app.tool {
                 crate::model::display::ToolMode::PlaceTurnout => {
-                    app.place_turnout_at(wx, wy);
+                    if let Some(sel @ Selection::Turnout { .. }) = hit {
+                        app.selection = Some(sel);
+                    } else {
+                        app.place_turnout_at(wx, wy);
+                    }
                     return;
                 }
                 crate::model::display::ToolMode::PlaceSignal => {
                     if let Some(Selection::Edge { id }) = hit {
                         app.place_signal_on_edge(id, wx, wy);
+                    } else if let Some(sel) = hit {
+                        app.selection = Some(sel);
+                        app.status = Some("信号配置: 線路(Edge)をクリックしてください（既存要素を選択しました）".to_string());
                     } else {
                         app.status = Some("信号配置: 線路(Edge)をクリックしてください".to_string());
                     }
@@ -408,9 +415,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 crate::model::display::ToolMode::PlaceTrackCircuit => {
                     if let Some(Selection::Edge { id }) = hit {
                         app.place_track_circuit_on_edge(id);
+                    } else if let Some(sel) = hit {
+                        app.selection = Some(sel);
+                        app.status = Some("軌道回路配置: 線路(Edge)をクリックしてください（既存要素を選択しました）".to_string());
                     } else {
-                        app.status =
-                            Some("軌道回路配置: 線路(Edge)をクリックしてください".to_string());
+                        app.status = Some("軌道回路配置: 線路(Edge)をクリックしてください".to_string());
                     }
                     return;
                 }
@@ -427,6 +436,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         app.append_edge_to_route(route_id, edge_id);
                         return;
                     }
+                    if let Some(sel) = hit {
+                        app.selection = Some(sel);
+                    }
+                    return;
                 }
                 crate::model::display::ToolMode::Select => {}
             }

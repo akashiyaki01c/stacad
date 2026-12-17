@@ -170,22 +170,24 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let mut normal = t.ports.as_ref().map(|p| p.normal).unwrap_or(0);
             let mut reverse = t.ports.as_ref().map(|p| p.reverse).unwrap_or(0);
             let mut has_ports = t.ports.is_some();
-            ui.add(egui::DragValue::new(&mut t.id).prefix("id ").speed(1.0));
-            ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1));
-            ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1));
-            ui.add(egui::DragValue::new(&mut t.angle).prefix("angle_rad ").speed(0.01));
+            let mut changed = false;
+            changed |= ui.add(egui::DragValue::new(&mut t.id).prefix("id ").speed(1.0)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut t.angle).prefix("angle_rad ").speed(0.01)).changed();
             ui.label(format!("angle_deg: {:.3}", t.angle.to_degrees()));
-            ui.add(egui::DragValue::new(&mut t.number).prefix("number ").speed(0.1));
-            ui.add(egui::DragValue::new(&mut t.branch_ratio).prefix("branch_ratio ").speed(0.01));
+            changed |= ui.add(egui::DragValue::new(&mut t.number).prefix("number ").speed(0.1)).changed();
+            changed |= ui.add(egui::DragValue::new(&mut t.branch_ratio).prefix("branch_ratio ").speed(0.01)).changed();
             let mut side = t.branch_side.unwrap_or(1.0);
-            ui.add(egui::DragValue::new(&mut side).prefix("branch_side ").speed(1.0));
-            ui.checkbox(&mut has_ports, "ports (topology.port と同期)");
+            changed |= ui.add(egui::DragValue::new(&mut side).prefix("branch_side ").speed(1.0)).changed();
+            changed |= ui.checkbox(&mut has_ports, "ports (topology.port と同期)").changed();
             if has_ports {
-                ui.add(egui::DragValue::new(&mut common).prefix("ports.common node ").speed(1.0));
-                ui.add(egui::DragValue::new(&mut normal).prefix("ports.normal node ").speed(1.0));
-                ui.add(egui::DragValue::new(&mut reverse).prefix("ports.reverse node ").speed(1.0));
+                changed |= ui.add(egui::DragValue::new(&mut common).prefix("ports.common node ").speed(1.0)).changed();
+                changed |= ui.add(egui::DragValue::new(&mut normal).prefix("ports.normal node ").speed(1.0)).changed();
+                changed |= ui.add(egui::DragValue::new(&mut reverse).prefix("ports.reverse node ").speed(1.0)).changed();
             }
-            if ui.button("適用").clicked() {
+            ui.label("変更は即時反映されます");
+            if changed {
                 let new_id = t.id;
                 t.position = stacad_types::point::Point2::new(uom::si::f64::Length::new::<uom::si::length::meter>(x), uom::si::f64::Length::new::<uom::si::length::meter>(y));
                 t.branch_side = Some(side);
