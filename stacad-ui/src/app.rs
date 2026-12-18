@@ -657,11 +657,13 @@ impl StacadApp {
             id,
             name: Some(format!("TC {id}")),
             kind: stacad_types::track_circuit::TrackCircuitKind::Berth,
-            ranges: vec![stacad_types::track_circuit::TrackRange {
-                edge_id: edge.id,
-                from_m: 0.0,
-                to_m: len.max(1.0),
-            }],
+            ranges: vec![stacad_types::track_circuit::TrackCircuitSegment::Edge(
+                stacad_types::track_circuit::TrackRange {
+                    edge_id: edge.id,
+                    from_m: 0.0,
+                    to_m: len.max(1.0),
+                },
+            )],
         };
         self.apply_edit(edit::EditCommand::AddTrackCircuit(tc));
         self.selection = Some(Selection::TrackCircuit { id });
@@ -774,7 +776,7 @@ impl StacadApp {
                 yard.track_circuits
                     .iter()
                     .flat_map(|t| &t.ranges)
-                    .filter(|r| r.edge_id == id)
+                    .filter(|r| matches!(r, stacad_types::track_circuit::TrackCircuitSegment::Edge(e) if e.edge_id == id))
                     .count()
                     + yard
                         .signals

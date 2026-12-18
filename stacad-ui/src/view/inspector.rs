@@ -3,7 +3,9 @@ use stacad_types::route::{RouteConflict, RouteEnd, RouteKind, TurnoutPosition, T
 use stacad_types::signal::SignalAspect;
 use stacad_types::signal::SignalKind;
 use stacad_types::topology::{NodeKind, PortOwnerKind};
-use stacad_types::track_circuit::TrackCircuitKind;
+use stacad_types::track_circuit::{
+    TrackCircuitKind, TrackCircuitSegment, TrackRange, TurnoutPortSide, TurnoutRange,
+};
 use stacad_types::turnout::TurnoutPorts;
 
 use crate::app::StacadApp;
@@ -263,7 +265,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 .changed();
             let mut has_length = e.length_m.is_some();
             let mut length = e.length_m.unwrap_or((e.end_kp_m - e.start_kp_m).abs());
-            changed |= ui.checkbox(&mut has_length, "length_m (未指定なら kp差)").changed();
+            changed |= ui
+                .checkbox(&mut has_length, "length_m (未指定なら kp差)")
+                .changed();
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut length)
@@ -277,7 +281,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 e.name = if name.is_empty() { None } else { Some(name) };
                 e.alignment_id = if align == 0 { None } else { Some(align) };
                 e.length_m = if has_length { Some(length) } else { None };
-                app.apply_edit(EditCommand::SetEdge { id, edge: e.clone() });
+                app.apply_edit(EditCommand::SetEdge {
+                    id,
+                    edge: e.clone(),
+                });
                 if new_id != id {
                     app.selection = Some(Selection::Edge { id: new_id });
                 }
@@ -291,7 +298,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         anchor_at_from_node: true,
                         start_s_m: e.start_kp_m,
                     });
-                    app.status = Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
+                    app.status =
+                        Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
                 }
                 if ui.button("to_node起点で逆向き伝播").clicked() {
                     app.apply_edit(EditCommand::ApplyLrsChainage {
@@ -299,7 +307,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         anchor_at_from_node: false,
                         start_s_m: e.end_kp_m,
                     });
-                    app.status = Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
+                    app.status =
+                        Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
                 }
             });
             ui.small("選択Edgeのstart/end_kp_mを起点に、接続Edgeへ累積距離程を設定します。分岐器ポートを通じた接続も辿り、分岐器内部長も加算します。");
@@ -357,7 +366,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let Some(mut t) = yard.turnouts.iter().find(|t| t.id == id).cloned() else {
                 return;
             };
-            let geom = t.geometry_with_topology(&yard.topology, stacad_types::turnout::JAPANESE_GAUGE_M);
+            let geom =
+                t.geometry_with_topology(&yard.topology, stacad_types::turnout::JAPANESE_GAUGE_M);
             let mut x = t.position.x.get::<uom::si::length::meter>();
             let mut y = t.position.y.get::<uom::si::length::meter>();
             let mut normal_x = geom.normal.x.get::<uom::si::length::meter>();
@@ -375,10 +385,18 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
 
             ui.label("位置（どの端を指定しても連動して移動します）");
             let common_x_changed = ui
-                .add(egui::DragValue::new(&mut x).prefix("common x_m ").speed(0.1))
+                .add(
+                    egui::DragValue::new(&mut x)
+                        .prefix("common x_m ")
+                        .speed(0.1),
+                )
                 .changed();
             let common_y_changed = ui
-                .add(egui::DragValue::new(&mut y).prefix("common y_m ").speed(0.1))
+                .add(
+                    egui::DragValue::new(&mut y)
+                        .prefix("common y_m ")
+                        .speed(0.1),
+                )
                 .changed();
             let normal_x_changed = ui
                 .add(
@@ -542,27 +560,68 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     });
                 changed |= prev != tc.kind;
             });
-            ui.label("ranges (edge_id, from_m, to_m)");
+            ui.label("ranges (Edge / Turnout)");
             let mut remove = None;
-            for (i, r) in tc.ranges.iter_mut().enumerate() {
+            for (i, segment) in tc.ranges.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    changed |= ui
-                        .add(
-                            egui::DragValue::new(&mut r.edge_id)
-                                .prefix("edge ")
-                                .speed(1.0),
-                        )
-                        .changed();
-                    changed |= ui
-                        .add(
-                            egui::DragValue::new(&mut r.from_m)
-                                .prefix("from ")
-                                .speed(0.1),
-                        )
-                        .changed();
-                    changed |= ui
-                        .add(egui::DragValue::new(&mut r.to_m).prefix("to ").speed(0.1))
-                        .changed();
+                    match segment {
+                        TrackCircuitSegment::Edge(r) => {
+                            ui.label("Edge");
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut r.edge_id)
+                                        .prefix("edge ")
+                                        .speed(1.0),
+                                )
+                                .changed();
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut r.from_m)
+                                        .prefix("from ")
+                                        .speed(0.1),
+                                )
+                                .changed();
+                            changed |= ui
+                                .add(egui::DragValue::new(&mut r.to_m).prefix("to ").speed(0.1))
+                                .changed();
+                        }
+                        TrackCircuitSegment::Turnout(r) => {
+                            ui.label("分岐器");
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut r.turnout_id)
+                                        .prefix("turnout ")
+                                        .speed(1.0),
+                                )
+                                .changed();
+                            for (label, port) in
+                                [("from", &mut r.from_port), ("to", &mut r.to_port)]
+                            {
+                                let id = format!("tc_{}_port_{}", i, label);
+                                let prev = *port;
+                                egui::ComboBox::from_id_salt(id)
+                                    .selected_text(format!("{} {:?}", label, *port))
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            port,
+                                            TurnoutPortSide::Common,
+                                            "Common",
+                                        );
+                                        ui.selectable_value(
+                                            port,
+                                            TurnoutPortSide::Normal,
+                                            "Normal",
+                                        );
+                                        ui.selectable_value(
+                                            port,
+                                            TurnoutPortSide::Reverse,
+                                            "Reverse",
+                                        );
+                                    });
+                                changed |= prev != *port;
+                            }
+                        }
+                    }
                     if ui.button("x").clicked() {
                         remove = Some(i);
                     }
@@ -572,20 +631,34 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 tc.ranges.remove(i);
                 changed = true;
             }
-            if ui.button("range追加").clicked() {
-                let edge_id = tc
-                    .ranges
-                    .last()
-                    .map(|r| r.edge_id)
-                    .or_else(|| yard.topology.edges.first().map(|e| e.id))
-                    .unwrap_or(0);
-                tc.ranges.push(stacad_types::track_circuit::TrackRange {
-                    edge_id,
-                    from_m: 0.0,
-                    to_m: 10.0,
-                });
-                changed = true;
-            }
+            ui.horizontal(|ui| {
+                if ui.button("Edge range追加").clicked() {
+                    let edge_id = tc
+                        .ranges
+                        .iter()
+                        .find_map(|r| match r {
+                            TrackCircuitSegment::Edge(e) => Some(e.edge_id),
+                            _ => None,
+                        })
+                        .or_else(|| yard.topology.edges.first().map(|e| e.id))
+                        .unwrap_or(0);
+                    tc.ranges.push(TrackCircuitSegment::Edge(TrackRange {
+                        edge_id,
+                        from_m: 0.0,
+                        to_m: 10.0,
+                    }));
+                    changed = true;
+                }
+                if ui.button("分岐器range追加").clicked() {
+                    let turnout_id = yard.turnouts.first().map(|t| t.id).unwrap_or(0);
+                    tc.ranges.push(TrackCircuitSegment::Turnout(TurnoutRange {
+                        turnout_id,
+                        from_port: TurnoutPortSide::Common,
+                        to_port: TurnoutPortSide::Normal,
+                    }));
+                    changed = true;
+                }
+            });
             ui.label("変更は即時反映されます");
             if changed {
                 let new_id = tc.id;

@@ -340,42 +340,77 @@ pub fn validate_station_yard(yard: &crate::station_yard::StationYard) -> Vec<Val
     }
 
     for tc in &yard.track_circuits {
-        for r in &tc.ranges {
-            match yard.topology.edge(r.edge_id) {
-                None => issues.push(
-                    ValidationIssue::error(
-                        "E_TRACKCIRCUIT_EDGE_NOT_FOUND",
-                        format!(
-                            "track circuit {} references unknown edge {}",
-                            tc.id, r.edge_id
-                        ),
-                        None,
-                        None,
-                    )
-                    .with_track_circuit(tc.id)
-                    .with_edge(r.edge_id),
-                ),
-                Some(e) => {
-                    if r.from_m < -1e-6
-                        || r.to_m > e.length_m() + 1e-6
-                        || (r.to_m - r.from_m).abs() < 1e-9
-                    {
-                        issues.push(
+        for segment in &tc.ranges {
+            match segment {
+                crate::track_circuit::TrackCircuitSegment::Edge(r) => {
+                    match yard.topology.edge(r.edge_id) {
+                        None => issues.push(
                             ValidationIssue::error(
-                                "E_TRACKCIRCUIT_RANGE_INVALID",
+                                "E_TRACKCIRCUIT_EDGE_NOT_FOUND",
                                 format!(
-                                    "track circuit {} range {}-{} is invalid for edge {} (0-{})",
-                                    tc.id,
-                                    r.from_m,
-                                    r.to_m,
-                                    r.edge_id,
-                                    e.length_m()
+                                    "track circuit {} references unknown edge {}",
+                                    tc.id, r.edge_id
                                 ),
                                 None,
                                 None,
                             )
                             .with_track_circuit(tc.id)
                             .with_edge(r.edge_id),
+                        ),
+                        Some(e) => {
+                            if r.from_m < -1e-6
+                                || r.to_m > e.length_m() + 1e-6
+                                || (r.to_m - r.from_m).abs() < 1e-9
+                            {
+                                issues.push(
+                                    ValidationIssue::error(
+                                        "E_TRACKCIRCUIT_RANGE_INVALID",
+                                        format!(
+                                            "track circuit {} range {}-{} is invalid for edge {} (0-{})",
+                                            tc.id,
+                                            r.from_m,
+                                            r.to_m,
+                                            r.edge_id,
+                                            e.length_m()
+                                        ),
+                                        None,
+                                        None,
+                                    )
+                                    .with_track_circuit(tc.id)
+                                    .with_edge(r.edge_id),
+                                );
+                            }
+                        }
+                    }
+                }
+                crate::track_circuit::TrackCircuitSegment::Turnout(r) => {
+                    let turnout = yard.turnouts.iter().find(|t| t.id == r.turnout_id);
+                    let ports = turnout.and_then(|t| t.ports.as_ref());
+                    let port_node = |side: crate::track_circuit::TurnoutPortSide| {
+                        ports.map(|p| match side {
+                            crate::track_circuit::TurnoutPortSide::Common => p.common,
+                            crate::track_circuit::TurnoutPortSide::Normal => p.normal,
+                            crate::track_circuit::TurnoutPortSide::Reverse => p.reverse,
+                        })
+                    };
+                    let invalid = turnout.is_none()
+                        || ports.is_none()
+                        || r.from_port == r.to_port
+                        || port_node(r.from_port).is_none()
+                        || port_node(r.to_port).is_none();
+                    if invalid {
+                        issues.push(
+                            ValidationIssue::error(
+                                "E_TRACKCIRCUIT_TURNOUT_RANGE_INVALID",
+                                format!(
+                                    "track circuit {} turnout range {:?}->{:?} is invalid",
+                                    tc.id, r.from_port, r.to_port
+                                ),
+                                None,
+                                None,
+                            )
+                            .with_track_circuit(tc.id)
+                            .with_turnout(r.turnout_id),
                         );
                     }
                 }

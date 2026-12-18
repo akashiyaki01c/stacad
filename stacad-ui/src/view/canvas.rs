@@ -1,6 +1,7 @@
 use eframe::egui;
 use stacad_types::alignment::AlignmentSegment;
 use stacad_types::clearance;
+use stacad_types::track_circuit::TrackCircuitSegment;
 
 use crate::app::StacadApp;
 use crate::domain::resolve;
@@ -160,38 +161,66 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 } else {
                     egui::Color32::from_rgb(30, 90, 170)
                 };
-                for r in &tc.ranges {
-                    if let Some((a, b)) = edge_range_points(app, yard, r.edge_id, r.from_m, r.to_m)
-                    {
-                        let (sa, sb) = (
-                            app.viewport.world_point_to_screen(rect, a),
-                            app.viewport.world_point_to_screen(rect, b),
-                        );
-                        painter.line_segment([sa, sb], egui::Stroke::new(6.0_f32, color));
 
-                        // 軌道回路の境界（range の両端）に直角のマークを付ける
-                        let dir = (sb - sa).normalized();
-                        let normal = if dir.length_sq() > 1e-6 {
-                            egui::vec2(-dir.y, dir.x)
-                        } else {
-                            egui::vec2(0.0, 1.0)
-                        };
-                        for (boundary, p) in [(r.from_m, sa), (r.to_m, sb)] {
-                            painter.line_segment(
-                                [p - normal * 9.0, p + normal * 9.0],
-                                egui::Stroke::new(3.0, boundary_color),
-                            );
-                            painter.circle_filled(p, 3.5, boundary_color);
-                            if app.display.show_labels {
-                                painter.text(
-                                    p + normal * 12.0,
-                                    egui::Align2::CENTER_CENTER,
-                                    format!("TC{}:{:.0}m", tc.id, boundary),
-                                    egui::FontId::proportional(11.0),
-                                    boundary_color,
-                                );
-                            }
-                        }
+                let drawings: Vec<_> = tc
+                    .ranges
+                    .iter()
+                    .filter_map(|seg| tc_segment_drawing(app, yard, tc.id, seg))
+                    .collect();
+
+                for d in &drawings {
+                    let screen: Vec<_> = d
+                        .points
+                        .iter()
+                        .map(|p| app.viewport.world_point_to_screen(rect, *p))
+                        .collect();
+                    if screen.len() >= 2 {
+                        painter.add(egui::Shape::line(screen, egui::Stroke::new(6.0, color)));
+                    }
+                }
+
+                // 軌道回路の境界: 複数 range が繋がる内部境界は描画しない。
+                // 同一座標に端点が集まっているものは回路の内部接続とみなす。
+                let mut boundaries: Vec<(
+                    stacad_types::point::Point2,
+                    stacad_types::point::Point2,
+                    String,
+                )> = Vec::new();
+                for d in &drawings {
+                    let n = d.points.len();
+                    if n == 0 {
+                        continue;
+                    }
+                    let (start, start_next) = (d.points[0], d.points[1.min(n - 1)]);
+                    let (end, end_prev) = (d.points[n - 1], d.points[(n - 2).max(0)]);
+                    boundaries.push((start, start_next, d.start_label.clone()));
+                    boundaries.push((end, end_prev, d.end_label.clone()));
+                }
+                for (i, (point, neighbor, label)) in boundaries.iter().enumerate() {
+                    if is_internal_boundary(*point, &boundaries, i) {
+                        continue;
+                    }
+                    let p = app.viewport.world_point_to_screen(rect, *point);
+                    let dir =
+                        (app.viewport.world_point_to_screen(rect, *neighbor) - p).normalized();
+                    let normal = if dir.length_sq() > 1e-6 {
+                        egui::vec2(-dir.y, dir.x)
+                    } else {
+                        egui::vec2(0.0, 1.0)
+                    };
+                    painter.line_segment(
+                        [p - normal * 9.0, p + normal * 9.0],
+                        egui::Stroke::new(3.0, boundary_color),
+                    );
+                    painter.circle_filled(p, 3.5, boundary_color);
+                    if app.display.show_labels {
+                        painter.text(
+                            p + normal * 12.0,
+                            egui::Align2::CENTER_CENTER,
+                            label.clone(),
+                            egui::FontId::proportional(11.0),
+                            boundary_color,
+                        );
                     }
                 }
             }
@@ -628,11 +657,13 @@ fn hit_test(app: &StacadApp, rect: egui::Rect, pointer: egui::Pos2) -> Option<Se
         }
         if app.display.show_track_circuits {
             for tc in &yard.track_circuits {
-                for r in &tc.ranges {
-                    if let Some((a, b)) = edge_range_points(app, yard, r.edge_id, r.from_m, r.to_m)
-                    {
-                        let a = app.viewport.world_point_to_screen(rect, a);
-                        let b = app.viewport.world_point_to_screen(rect, b);
+                for segment in &tc.ranges {
+                    let Some(d) = tc_segment_drawing(app, yard, tc.id, segment) else {
+                        continue;
+                    };
+                    for pair in d.points.windows(2) {
+                        let a = app.viewport.world_point_to_screen(rect, pair[0]);
+                        let b = app.viewport.world_point_to_screen(rect, pair[1]);
                         let dist = distance_to_segment(pointer, a, b);
                         consider(dist, Selection::TrackCircuit { id: tc.id }, 7.0);
                     }
@@ -706,6 +737,102 @@ fn sample_segment_points(
         .collect()
 }
 
+struct TcSegmentDrawing {
+    points: Vec<stacad_types::point::Point2>,
+    start_label: String,
+    end_label: String,
+}
+
+/// 軌道回路の1区間（Edge または分岐器）を描画用の点列に変換する。
+fn tc_segment_drawing(
+    app: &StacadApp,
+    yard: &stacad_types::station_yard::StationYard,
+    tc_id: u32,
+    segment: &TrackCircuitSegment,
+) -> Option<TcSegmentDrawing> {
+    match segment {
+        TrackCircuitSegment::Edge(r) => {
+            let points = edge_range_polyline(app, yard, r.edge_id, r.from_m, r.to_m, 48)?;
+            Some(TcSegmentDrawing {
+                start_label: format!("TC{}:{:.0}m", tc_id, r.from_m),
+                end_label: format!("TC{}:{:.0}m", tc_id, r.to_m),
+                points,
+            })
+        }
+        TrackCircuitSegment::Turnout(r) => {
+            let turnout = yard.turnouts.iter().find(|t| t.id == r.turnout_id)?;
+            let geometry = app
+                .resolved
+                .turnout_geometries
+                .iter()
+                .find(|(id, _)| *id == r.turnout_id)
+                .map(|(_, g)| g)?;
+            use stacad_types::track_circuit::TurnoutPortSide;
+            let port_point = |side: TurnoutPortSide| -> Option<stacad_types::point::Point2> {
+                let node_id = turnout.ports.as_ref().map(|p| match side {
+                    TurnoutPortSide::Common => p.common,
+                    TurnoutPortSide::Normal => p.normal,
+                    TurnoutPortSide::Reverse => p.reverse,
+                })?;
+                app.resolved
+                    .node_positions
+                    .get(&node_id)
+                    .copied()
+                    .or_else(|| yard.resolved_node_position(node_id))
+            };
+            let start = port_point(r.from_port)?;
+            let end = port_point(r.to_port)?;
+            let sample =
+                |side: TurnoutPortSide, reverse: bool| -> Vec<stacad_types::point::Point2> {
+                    let at = |t: f64| match side {
+                        TurnoutPortSide::Common => geometry.common,
+                        TurnoutPortSide::Normal => geometry.normal_point_at(t),
+                        TurnoutPortSide::Reverse => geometry.reverse_point_at(t),
+                    };
+                    (0..=16)
+                        .map(|i| {
+                            let t = i as f64 / 16.0;
+                            at(if reverse { 1.0 - t } else { t })
+                        })
+                        .collect()
+                };
+            let mut points = match (r.from_port, r.to_port) {
+                (TurnoutPortSide::Common, TurnoutPortSide::Normal) => {
+                    sample(TurnoutPortSide::Normal, false)
+                }
+                (TurnoutPortSide::Normal, TurnoutPortSide::Common) => {
+                    sample(TurnoutPortSide::Normal, true)
+                }
+                (TurnoutPortSide::Common, TurnoutPortSide::Reverse) => {
+                    sample(TurnoutPortSide::Reverse, false)
+                }
+                (TurnoutPortSide::Reverse, TurnoutPortSide::Common) => {
+                    sample(TurnoutPortSide::Reverse, true)
+                }
+                (TurnoutPortSide::Normal, TurnoutPortSide::Reverse) => {
+                    let mut p = sample(TurnoutPortSide::Normal, true);
+                    p.extend(sample(TurnoutPortSide::Reverse, false));
+                    p
+                }
+                (TurnoutPortSide::Reverse, TurnoutPortSide::Normal) => {
+                    let mut p = sample(TurnoutPortSide::Reverse, true);
+                    p.extend(sample(TurnoutPortSide::Normal, false));
+                    p
+                }
+                _ => vec![start, end],
+            };
+            if points.is_empty() {
+                points = vec![start, end];
+            }
+            Some(TcSegmentDrawing {
+                points,
+                start_label: format!("TC{}:{:?}", tc_id, r.from_port),
+                end_label: format!("TC{}:{:?}", tc_id, r.to_port),
+            })
+        }
+    }
+}
+
 fn edge_range_points(
     app: &StacadApp,
     yard: &stacad_types::station_yard::StationYard,
@@ -714,6 +841,18 @@ fn edge_range_points(
     to_m: f64,
 ) -> Option<(stacad_types::point::Point2, stacad_types::point::Point2)> {
     let edge = yard.topology.edge(edge_id)?;
+    Some((
+        edge_range_point_at(app, yard, edge, from_m)?,
+        edge_range_point_at(app, yard, edge, to_m)?,
+    ))
+}
+
+fn edge_range_point_at(
+    app: &StacadApp,
+    yard: &stacad_types::station_yard::StationYard,
+    edge: &stacad_types::topology::Edge,
+    offset_m: f64,
+) -> Option<stacad_types::point::Point2> {
     if let Some(alignment_id) = edge.alignment_id {
         let built = app
             .resolved
@@ -724,22 +863,58 @@ fn edge_range_points(
             .as_ref()
             .ok()?;
         // Edge の kp は絶対距離程、BuiltAlignment は線形の start_kp_m 基準。
-        let p1 = built
-            .point_at(built_kp_for_offset(edge, built, from_m))
-            .ok()?;
-        let p2 = built
-            .point_at(built_kp_for_offset(edge, built, to_m))
-            .ok()?;
-        return Some((p1, p2));
+        return built
+            .point_at(built_kp_for_offset(edge, built, offset_m))
+            .ok();
     }
     let p1 = *app.resolved.node_positions.get(&edge.from_node)?;
     let p2 = *app.resolved.node_positions.get(&edge.to_node)?;
     let len = edge.length_m();
     if len <= 0.0 {
-        return Some((p1, p2));
+        return Some(p1);
     }
-    let v = p2 - p1;
-    Some((p1 + v * (from_m / len), p1 + v * (to_m / len)))
+    Some(p1 + (p2 - p1) * (offset_m / len))
+}
+
+fn edge_range_polyline(
+    app: &StacadApp,
+    yard: &stacad_types::station_yard::StationYard,
+    edge_id: u32,
+    from_m: f64,
+    to_m: f64,
+    steps: usize,
+) -> Option<Vec<stacad_types::point::Point2>> {
+    let edge = yard.topology.edge(edge_id)?;
+    (0..=steps)
+        .map(|i| {
+            let t = i as f64 / steps as f64;
+            edge_range_point_at(app, yard, edge, from_m + (to_m - from_m) * t)
+        })
+        .collect()
+}
+
+/// 同じ軌道回路内の別区間と端点が一致していれば、そこは内部接続なので境界ではない。
+fn is_internal_boundary(
+    point: stacad_types::point::Point2,
+    boundaries: &[(
+        stacad_types::point::Point2,
+        stacad_types::point::Point2,
+        String,
+    )],
+    index: usize,
+) -> bool {
+    boundaries
+        .iter()
+        .enumerate()
+        // 端点データに cm オーダーの隙間があっても内部接続として扱う
+        .any(|(i, (other, _, _))| i != index && distance_sq_m(point, *other) < 0.5 * 0.5)
+}
+
+fn distance_sq_m(a: stacad_types::point::Point2, b: stacad_types::point::Point2) -> f64 {
+    use uom::si::length::meter;
+    let (ax, ay) = (a.x.get::<meter>(), a.y.get::<meter>());
+    let (bx, by) = (b.x.get::<meter>(), b.y.get::<meter>());
+    (ax - bx).powi(2) + (ay - by).powi(2)
 }
 
 /// Edge 始点からの距離 [m] を、線形上の kp に変換する。

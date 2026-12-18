@@ -2,7 +2,7 @@ use stacad_types::point::Point2;
 use stacad_types::signal::{Direction, Signal, SignalAspect, SignalKind, TrackLocation};
 use stacad_types::station_yard::StationYard;
 use stacad_types::topology::{Edge, Node, NodeKind, Topology};
-use stacad_types::track_circuit::{TrackCircuit, TrackCircuitKind, TrackRange};
+use stacad_types::track_circuit::{TrackCircuit, TrackCircuitKind, TrackCircuitSegment, TrackRange};
 use stacad_types::turnout::Turnout;
 use stacad_types::validation::validate_station_yard;
 use uom::si::f64::Length;
@@ -72,11 +72,11 @@ fn detects_invalid_track_circuit_range() {
         id: 1,
         name: None,
         kind: TrackCircuitKind::Berth,
-        ranges: vec![TrackRange {
+        ranges: vec![TrackCircuitSegment::Edge(TrackRange {
             edge_id: 1,
             from_m: 90.0,
             to_m: 110.0,
-        }],
+        })],
     });
     let issues = validate_station_yard(&yard);
     assert!(

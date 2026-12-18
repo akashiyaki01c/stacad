@@ -326,8 +326,9 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
                         .edges
                         .retain(|e| e.from_node != node_id && e.to_node != node_id);
                     yard.topology.ports.retain(|p| p.node_id != node_id);
-                    yard.routes
-                        .retain(|r| !matches!(r.end, RouteEnd::TrackEnd { node_id: n } if n == node_id));
+                    yard.routes.retain(
+                        |r| !matches!(r.end, RouteEnd::TrackEnd { node_id: n } if n == node_id),
+                    );
                 }
             }
             cleanup_turnout_refs(yard, id);
@@ -573,8 +574,10 @@ fn rename_node_refs(yard: &mut StationYard, old: u32, new: u32) {
 fn rename_edge_refs(yard: &mut StationYard, old: u32, new: u32) {
     for tc in &mut yard.track_circuits {
         for r in &mut tc.ranges {
-            if r.edge_id == old {
-                r.edge_id = new;
+            if let stacad_types::track_circuit::TrackCircuitSegment::Edge(e) = r {
+                if e.edge_id == old {
+                    e.edge_id = new;
+                }
             }
         }
     }
@@ -593,6 +596,15 @@ fn rename_edge_refs(yard: &mut StationYard, old: u32, new: u32) {
 }
 
 fn rename_turnout_refs(yard: &mut StationYard, old: u32, new: u32) {
+    for tc in &mut yard.track_circuits {
+        for r in &mut tc.ranges {
+            if let stacad_types::track_circuit::TrackCircuitSegment::Turnout(t) = r {
+                if t.turnout_id == old {
+                    t.turnout_id = new;
+                }
+            }
+        }
+    }
     for p in &mut yard.topology.ports {
         if p.owner_kind == PortOwnerKind::Turnout && p.owner_id == old {
             p.owner_id = new;
@@ -657,9 +669,15 @@ fn rename_route_refs(yard: &mut StationYard, old: u32, new: u32) {
 }
 
 fn cleanup_edge_refs(yard: &mut StationYard) {
-    let edge_ids: std::collections::HashSet<u32> = yard.topology.edges.iter().map(|e| e.id).collect();
+    let edge_ids: std::collections::HashSet<u32> =
+        yard.topology.edges.iter().map(|e| e.id).collect();
     for tc in &mut yard.track_circuits {
-        tc.ranges.retain(|r| edge_ids.contains(&r.edge_id));
+        tc.ranges.retain(|r| match r {
+            stacad_types::track_circuit::TrackCircuitSegment::Edge(e) => {
+                edge_ids.contains(&e.edge_id)
+            }
+            stacad_types::track_circuit::TrackCircuitSegment::Turnout(_) => true,
+        });
     }
     yard.signals
         .retain(|s| edge_ids.contains(&s.location.edge_id));
@@ -669,17 +687,25 @@ fn cleanup_edge_refs(yard: &mut StationYard) {
 }
 
 fn cleanup_turnout_refs(yard: &mut StationYard, turnout_id: u32) {
+    for tc in &mut yard.track_circuits {
+        tc.ranges.retain(|r| {
+            !matches!(r, stacad_types::track_circuit::TrackCircuitSegment::Turnout(t) if t.turnout_id == turnout_id)
+        });
+    }
     for r in &mut yard.routes {
         r.turnout_positions.retain(|tp| tp.turnout_id != turnout_id);
-        r.conflicts.retain(|c| {
-            !matches!(c, RouteConflict::Turnout { turnout_id: tid, .. } if *tid == turnout_id)
-        });
+        r.conflicts.retain(
+            |c| !matches!(c, RouteConflict::Turnout { turnout_id: tid, .. } if *tid == turnout_id),
+        );
     }
 }
 
 fn cleanup_dangling_refs(yard: &mut StationYard) {
-    let node_ids: std::collections::HashSet<u32> = yard.topology.nodes.iter().map(|n| n.id).collect();
-    yard.topology.ports.retain(|p| node_ids.contains(&p.node_id));
+    let node_ids: std::collections::HashSet<u32> =
+        yard.topology.nodes.iter().map(|n| n.id).collect();
+    yard.topology
+        .ports
+        .retain(|p| node_ids.contains(&p.node_id));
     yard.topology
         .edges
         .retain(|e| node_ids.contains(&e.from_node) && node_ids.contains(&e.to_node));
@@ -693,8 +719,9 @@ fn cleanup_dangling_refs(yard: &mut StationYard) {
             }
         }
     }
-    yard.routes
-        .retain(|r| !matches!(r.end, RouteEnd::TrackEnd { node_id } if !node_ids.contains(&node_id)));
+    yard.routes.retain(
+        |r| !matches!(r.end, RouteEnd::TrackEnd { node_id } if !node_ids.contains(&node_id)),
+    );
     cleanup_edge_refs(yard);
 }
 
@@ -905,12 +932,11 @@ mod tests {
         apply(&mut doc, EditCommand::SetPort { id: 2, port }).unwrap();
 
         let yard = doc.project.yard.as_ref().unwrap();
-        assert!(
-            yard.topology
-                .ports
-                .iter()
-                .any(|p| p.id == 21 && p.name == "normal" && p.node_id == 42)
-        );
+        assert!(yard
+            .topology
+            .ports
+            .iter()
+            .any(|p| p.id == 21 && p.name == "normal" && p.node_id == 42));
         assert_eq!(yard.turnouts[0].ports.as_ref().unwrap().normal, 42);
     }
 
@@ -952,7 +978,10 @@ mod tests {
         apply(&mut doc, EditCommand::SetRoute { id: 1, route }).unwrap();
 
         let yard = doc.project.yard.as_ref().unwrap();
-        assert_eq!(yard.track_circuits[0].ranges[0].edge_id, 31);
+        assert!(matches!(
+            &yard.track_circuits[0].ranges[0],
+            stacad_types::track_circuit::TrackCircuitSegment::Edge(e) if e.edge_id == 31
+        ));
         assert_eq!(yard.signals[0].location.edge_id, 31);
         let route = &yard.routes[0];
         assert_eq!(route.path, vec![31]);
