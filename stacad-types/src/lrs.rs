@@ -66,23 +66,37 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
             (edge.to_node, end_s_m, dir),
             (edge.from_node, start_s_m, -dir),
         ] {
-            let mut frontier: Vec<(u32, f64)> = vec![(end_node, end_s)];
-            // 分岐器内部の経路長を加算して他ポートへ伝播（common経由）
+            // frontier: (node_id, station_s, outward_dir)
+            // outward_dir: そのNodeから「分岐器の外へ」進むときの距離程増減符号
+            let mut frontier: Vec<(u32, f64, f64)> = vec![(end_node, end_s, away_dir)];
+            // 分岐器内部の経路長を加算して他ポートへ伝播
             for t in &yard.turnouts {
                 let Some(ports) = &t.ports else { continue; };
                 let pn = [ports.common, ports.normal, ports.reverse];
                 if pn.contains(&end_node) {
                     let g = t.geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
+                    let entry_is_common = end_node == ports.common;
                     for n in pn {
-                        if n == 0 || frontier.iter().any(|(nn, _)| *nn == n) {
+                        if n == 0 || frontier.iter().any(|(nn, _, _)| *nn == n) {
                             continue;
                         }
                         let delta = turnout_port_chainage_delta_m(&g, ports, end_node, n);
-                        frontier.push((n, end_s + away_dir * delta));
+                        let s_at = end_s + away_dir * delta;
+                        // common から出る向きと normal/reverse から出る向きは反対。
+                        // entry が common なら分岐側へは同じ向きで出る。
+                        // entry が分岐側なら common へは同じ向き、もう一方の分岐側へは反対向き。
+                        let outward = if n == ports.common {
+                            away_dir
+                        } else if entry_is_common {
+                            away_dir
+                        } else {
+                            -away_dir
+                        };
+                        frontier.push((n, s_at, outward));
                     }
                 }
             }
-            for (node_id, s_at_node) in frontier {
+            for (node_id, s_at_node, outward_dir) in frontier {
                 for next in yard.topology.edges.iter().filter(|e| e.id != edge.id) {
                     if out.contains_key(&next.id) {
                         continue;
@@ -92,18 +106,14 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
                             edge_id: next.id,
                             at_from_node: true,
                             s_m: s_at_node,
-                            // ここから next.from_node -> next.to_node へ進む。
-                            // その向きが距離程増加なら away_dir は +1。
-                            increasing_from_to: away_dir >= 0.0,
+                            increasing_from_to: outward_dir >= 0.0,
                         });
                     } else if next.to_node == node_id {
                         q.push_back(LrsAnchor {
                             edge_id: next.id,
                             at_from_node: false,
                             s_m: s_at_node,
-                            // ここから next.to_node -> next.from_node へ進む（nextの逆向き）。
-                            // その進行が距離程増加なら、next.from->to は減少。
-                            increasing_from_to: away_dir < 0.0,
+                            increasing_from_to: outward_dir < 0.0,
                         });
                     }
                 }
@@ -286,11 +296,11 @@ mod tests {
         // edge100: to_node=1(common), from_node=10。common側がend_s_m。逆向きに伝播したので from->to は減少。
         assert!((chain.get(&100).unwrap().end_s_m - s_common).abs() < 1e-6);
         assert!((chain.get(&100).unwrap().start_s_m - (s_common + 5.0)).abs() < 1e-6);
-        // normal から reverse へは (reverse-normal) だけ変化
-        let s_reverse = 100.0 + (g.reverse_length_m - g.normal_length_m);
-        // edge102: from_node=3(reverse), to_node=30。増加方向で reverse->30
+        // normal から reverse へ出る場合、進行向きは normal->common とは逆側になるため距離程は減少する
+        let s_reverse = 100.0 - (g.reverse_length_m - g.normal_length_m);
+        // edge102: from_node=3(reverse), to_node=30。reverse側から外へは減少方向
         assert!((chain.get(&102).unwrap().start_s_m - s_reverse).abs() < 1e-6);
-        assert!((chain.get(&102).unwrap().end_s_m - (s_reverse + 10.0)).abs() < 1e-6);
+        assert!((chain.get(&102).unwrap().end_s_m - (s_reverse - 10.0)).abs() < 1e-6);
     }
 
     #[test]
@@ -345,7 +355,8 @@ mod tests {
         // normal側: ratio=1.0 なので normal_length == reverse_length、normalはreverseと同レベル
         assert!((g.normal_length_m - g.reverse_length_m).abs() < 1e-6, "simple turnout lengths should match");
         assert!((chain.get(&101).unwrap().start_s_m - s_normal).abs() < 1e-6, "normal should not be added like common");
-        assert!((chain.get(&101).unwrap().end_s_m - (s_normal + 10.0)).abs() < 1e-6);
+        // reverseから入ってnormalへ出る向きは common へ進む向きと反対なので減少
+        assert!((chain.get(&101).unwrap().end_s_m - (s_normal - 10.0)).abs() < 1e-6);
         // normal は common より減っている（reverseと同レベル）
         assert!(chain.get(&101).unwrap().start_s_m < chain.get(&100).unwrap().start_s_m);
     }
