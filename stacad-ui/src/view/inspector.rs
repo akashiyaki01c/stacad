@@ -166,9 +166,14 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 return;
             };
             let mut name = n.name.clone().unwrap_or_default();
-            ui.add(egui::DragValue::new(&mut n.id).prefix("id ").speed(1.0));
+            // 毎フレームcloneするため、変更はここで即時保存しないとDragValueの操作が蓄積されない。
+            let mut changed = false;
+            changed |= ui
+                .add(egui::DragValue::new(&mut n.id).prefix("id ").speed(1.0))
+                .changed();
             ui.horizontal(|ui| {
                 ui.label("kind");
+                let prev = n.kind;
                 egui::ComboBox::from_id_salt("node_kind")
                     .selected_text(format!("{:?}", n.kind))
                     .show_ui(ui, |ui| {
@@ -177,10 +182,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         ui.selectable_value(&mut n.kind, NodeKind::Boundary, "Boundary");
                         ui.selectable_value(&mut n.kind, NodeKind::Virtual, "Virtual");
                     });
+                changed |= prev != n.kind;
             });
             ui.horizontal(|ui| {
                 ui.label("name");
-                ui.text_edit_singleline(&mut name);
+                changed |= ui.text_edit_singleline(&mut name).changed();
             });
             let mut x = n
                 .position
@@ -191,10 +197,15 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 .map(|p| p.y.get::<uom::si::length::meter>())
                 .unwrap_or(0.0);
             let mut has_pos = n.position.is_some();
-            ui.checkbox(&mut has_pos, "position");
-            ui.add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1));
-            ui.add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1));
-            if ui.button("適用").clicked() {
+            changed |= ui.checkbox(&mut has_pos, "position").changed();
+            changed |= ui
+                .add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1))
+                .changed();
+            changed |= ui
+                .add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1))
+                .changed();
+            ui.label("変更は即時反映されます");
+            if changed {
                 let new_id = n.id;
                 n.name = if name.is_empty() { None } else { Some(name) };
                 n.position = if has_pos {
