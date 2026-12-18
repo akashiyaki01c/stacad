@@ -13,20 +13,22 @@ pub struct EdgeChainage {
     pub end_s_m: f64,
 }
 
-/// Edgeの向き付き始端。`forward=true` は edge.from_node -> edge.to_node の向きで
-/// start_s_m を与える。
+/// Edgeの向き付き始端。
+/// `at_from_node=true` のとき `s_m` は from_node の距離程。
+/// `increasing_from_to` は from_node -> to_node 方向に距離程が増えるか。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LrsAnchor {
     pub edge_id: u32,
     pub at_from_node: bool,
     pub s_m: f64,
+    pub increasing_from_to: bool,
 }
 
 /// 接続グラフに沿ってLRS（累積距離程）を伝播する。
 ///
 /// - Nodeで接続するEdgeへは連続して伝播する。
-/// - 分岐器ポートNodeを経由する接続も、通常のトポロジー接続としてそのまま辿る
-///   （= 分岐器を通じた接続を含む）。
+/// - 分岐器ポートNodeを経由する接続も辿る（= 分岐器を通じた接続を含む）。
+/// - 分岐器内部は common を経由する経路長（normal_length_m / reverse_length_m）を加算する。
 /// - 既に値があるEdgeは上書きしない（最初に到達した連鎖を優先）。
 pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32, EdgeChainage> {
     let mut out: HashMap<u32, EdgeChainage> = HashMap::new();
@@ -42,10 +44,11 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
         }
 
         let len = edge.length_m();
+        let dir: f64 = if cur.increasing_from_to { 1.0 } else { -1.0 };
         let (start_s_m, end_s_m) = if cur.at_from_node {
-            (cur.s_m, cur.s_m + len)
+            (cur.s_m, cur.s_m + dir * len)
         } else {
-            (cur.s_m + len, cur.s_m)
+            (cur.s_m - dir * len, cur.s_m)
         };
         out.insert(
             edge.id,
@@ -57,9 +60,14 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
         );
 
         // 両端から接続先Edgeへ連鎖（分岐器を通じた接続を含む）。
-        for (end_node, end_s) in [(edge.to_node, end_s_m), (edge.from_node, start_s_m)] {
+        // to_node側: 連鎖は from->to 方向にそのまま進む（符号 = dir）
+        // from_node側: 連鎖は to->from 方向に進む（符号 = -dir）
+        for (end_node, end_s, away_dir) in [
+            (edge.to_node, end_s_m, dir),
+            (edge.from_node, start_s_m, -dir),
+        ] {
             let mut frontier: Vec<(u32, f64)> = vec![(end_node, end_s)];
-            // 分岐器内部の経路長を加算して他ポートへ伝播
+            // 分岐器内部の経路長を加算して他ポートへ伝播（common経由）
             for t in &yard.turnouts {
                 let Some(ports) = &t.ports else { continue; };
                 let pn = [ports.common, ports.normal, ports.reverse];
@@ -69,8 +77,8 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
                         if n == 0 || frontier.iter().any(|(nn, _)| *nn == n) {
                             continue;
                         }
-                        let add = turnout_port_path_length_m(&g, ports, end_node, n);
-                        frontier.push((n, end_s + add));
+                        let delta = turnout_port_chainage_delta_m(&g, ports, end_node, n);
+                        frontier.push((n, end_s + away_dir * delta));
                     }
                 }
             }
@@ -84,12 +92,18 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
                             edge_id: next.id,
                             at_from_node: true,
                             s_m: s_at_node,
+                            // ここから next.from_node -> next.to_node へ進む。
+                            // その向きが距離程増加なら away_dir は +1。
+                            increasing_from_to: away_dir >= 0.0,
                         });
                     } else if next.to_node == node_id {
                         q.push_back(LrsAnchor {
                             edge_id: next.id,
                             at_from_node: false,
                             s_m: s_at_node,
+                            // ここから next.to_node -> next.from_node へ進む（nextの逆向き）。
+                            // その進行が距離程増加なら、next.from->to は減少。
+                            increasing_from_to: away_dir < 0.0,
                         });
                     }
                 }
@@ -100,30 +114,46 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
     out
 }
 
-fn turnout_port_path_length_m(
+fn turnout_port_local_s_m(
     g: &crate::turnout::TurnoutGeometry,
     ports: &crate::turnout::TurnoutPorts,
-    from_node: u32,
+    node: u32,
+) -> Option<f64> {
+    if node == ports.common {
+        Some(0.0)
+    } else if node == ports.normal {
+        Some(g.normal_length_m)
+    } else if node == ports.reverse {
+        Some(g.reverse_length_m)
+    } else {
+        None
+    }
+}
+
+/// 分岐器内の距離程増分。
+/// entry_node に「距離程が増える向きで」到達したとき、to_node での距離程増分を返す。
+/// common は local s=0、normal/reverse は common からの距離を正とするローカル座標で計算し、
+/// entry が normal/reverse 側なら符号を反転する（normal→common が増加なら normal→reverse は減少しうる）。
+fn turnout_port_chainage_delta_m(
+    g: &crate::turnout::TurnoutGeometry,
+    ports: &crate::turnout::TurnoutPorts,
+    entry_node: u32,
     to_node: u32,
 ) -> f64 {
-    if from_node == to_node {
+    if entry_node == to_node {
         return 0.0;
     }
-    let d = |node: u32| -> Option<f64> {
-        if node == ports.common {
-            Some(0.0)
-        } else if node == ports.normal {
-            Some(g.normal_length_m)
-        } else if node == ports.reverse {
-            Some(g.reverse_length_m)
-        } else {
-            None
-        }
+    let Some(entry_s) = turnout_port_local_s_m(g, ports, entry_node) else {
+        return 0.0;
     };
-    match (d(from_node), d(to_node)) {
-        (Some(a), Some(b)) => (a - b).abs(),
-        _ => 0.0,
-    }
+    let Some(to_s) = turnout_port_local_s_m(g, ports, to_node) else {
+        return 0.0;
+    };
+    let local_delta = to_s - entry_s;
+    // entry が common なら local 増加方向が「分岐器へ入る向き」。
+    // entry が normal/reverse なら local 減少方向が「分岐器へ入る向き」。
+    let into_turnout_sign = if entry_node == ports.common { 1.0 } else { -1.0 };
+    into_turnout_sign * local_delta
 }
 
 /// 連鎖結果をEdgeの start_kp_m/end_kp_m に適用したコピーを返す。
@@ -196,7 +226,7 @@ mod tests {
             routes: vec![],
         };
 
-        let chain = propagate_chainage(&yard, LrsAnchor { edge_id: 100, at_from_node: true, s_m: 100.0 });
+        let chain = propagate_chainage(&yard, LrsAnchor { edge_id: 100, at_from_node: true, s_m: 100.0, increasing_from_to: true });
         assert_eq!(chain.get(&100).unwrap().start_s_m, 100.0);
         assert_eq!(chain.get(&100).unwrap().end_s_m, 105.0);
         // turnout common(1) -> normal(2) : 分岐器内長（common->normal）を加算
@@ -206,6 +236,61 @@ mod tests {
         assert!((chain.get(&101).unwrap().end_s_m - (s_normal + 10.0)).abs() < 1e-6);
         // turnout common(1) -> reverse(3)
         let s_reverse = 105.0 + g.reverse_length_m;
+        assert!((chain.get(&102).unwrap().start_s_m - s_reverse).abs() < 1e-6);
+        assert!((chain.get(&102).unwrap().end_s_m - (s_reverse + 10.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn turnout_reverse_becomes_decreasing_when_entering_from_normal() {
+        // normal側(高い距離程) -> turnout -> common/reverse 側へ進むケース
+        let yard = StationYard {
+            id: 1,
+            name: None,
+            alignments: vec![],
+            topology: Topology {
+                nodes: vec![
+                    Node { id: 1, kind: Default::default(), position: Some(p(0.0,0.0)), name: None },
+                    Node { id: 2, kind: Default::default(), position: Some(p(10.0,0.0)), name: None },
+                    Node { id: 3, kind: Default::default(), position: Some(p(10.0,1.0)), name: None },
+                    Node { id: 10, kind: Default::default(), position: Some(p(-5.0,0.0)), name: None },
+                    Node { id: 20, kind: Default::default(), position: Some(p(20.0,0.0)), name: None },
+                    Node { id: 30, kind: Default::default(), position: Some(p(20.0,2.0)), name: None },
+                ],
+                edges: vec![
+                    Edge { id: 100, name: None, from_node: 10, to_node: 1, alignment_id: Some(1), start_kp_m: 0.0, end_kp_m: 5.0, length_m: Some(5.0) },
+                    Edge { id: 101, name: None, from_node: 20, to_node: 2, alignment_id: Some(2), start_kp_m: 0.0, end_kp_m: 10.0, length_m: Some(10.0) },
+                    Edge { id: 102, name: None, from_node: 3, to_node: 30, alignment_id: Some(3), start_kp_m: 0.0, end_kp_m: 10.0, length_m: Some(10.0) },
+                ],
+                ports: vec![],
+            },
+            turnouts: vec![Turnout {
+                id: 1,
+                position: p(0.0,0.0),
+                angle: 0.0,
+                number: 12.0,
+                branch_ratio: 1.0,
+                ports: Some(TurnoutPorts { common: 1, normal: 2, reverse: 3 }),
+                branch_side: Some(1.0),
+            }],
+            track_circuits: vec![],
+            signals: vec![],
+            routes: vec![],
+        };
+
+        // anchor: edge101 を to_node(2=normal) 側が 100.0、from_node(20) 側が 110.0（増加方向は 20->2）
+        let chain = propagate_chainage(&yard, LrsAnchor { edge_id: 101, at_from_node: false, s_m: 100.0, increasing_from_to: true });
+        let g = yard.turnouts[0].geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
+        // normal(2) に 100.0 で到着（20->2 方向に増加）し、そのまま分岐器へ進むと距離程は増加し続ける
+        // common は normal から normal_length_m だけ進んだ位置
+        let s_common = 100.0 + g.normal_length_m;
+        // edge100: to_node=1(common), from_node=10。common側がend_s_m。逆向きに伝播したので from->to は減少。
+        assert!((chain.get(&100).unwrap().end_s_m - s_common).abs() < 1e-6);
+        assert!((chain.get(&100).unwrap().start_s_m - (s_common + 5.0)).abs() < 1e-6);
+        // normal から reverse へは (reverse-normal) だけ増加（通常 reverse>normal なので増加）
+        // ただし reverse は common から reverse_length_m の位置なので
+        // normal(=common+normal_length) から reverse(=common+reverse_length) へは + (reverse-normal)
+        let s_reverse = 100.0 + (g.reverse_length_m - g.normal_length_m);
+        // edge102: from_node=3(reverse), to_node=30。増加方向で reverse->30
         assert!((chain.get(&102).unwrap().start_s_m - s_reverse).abs() < 1e-6);
         assert!((chain.get(&102).unwrap().end_s_m - (s_reverse + 10.0)).abs() < 1e-6);
     }

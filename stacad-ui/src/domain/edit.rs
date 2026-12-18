@@ -469,18 +469,20 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             start_s_m,
         } => {
             let yard = yard_mut(doc)?;
+            let edge = yard
+                .topology
+                .edge(anchor_edge_id)
+                .ok_or_else(|| format!("edge {anchor_edge_id} not found"))?;
+            // 既存のedge.start/end_kp_mの向きから、from->toで距離程が増えるかを推定する。
+            let increasing_from_to = edge.end_kp_m >= edge.start_kp_m;
             let anchor = stacad_types::lrs::LrsAnchor {
                 edge_id: anchor_edge_id,
                 at_from_node: anchor_at_from_node,
                 s_m: start_s_m,
+                increasing_from_to,
             };
             let updated = stacad_types::lrs::apply_chainage_to_edges(yard, anchor);
-            // anchorが存在しない場合は何も変えない
-            if yard.topology.edges.iter().any(|e| e.id == anchor_edge_id) {
-                yard.topology.edges = updated;
-            } else {
-                return Err(format!("edge {anchor_edge_id} not found"));
-            }
+            yard.topology.edges = updated;
         }
     }
     doc.mark_dirty();
