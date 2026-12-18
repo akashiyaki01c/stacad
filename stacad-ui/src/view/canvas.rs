@@ -196,6 +196,24 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             for p in [g.common, g.normal, g.reverse] {
                 painter.circle_filled(app.viewport.world_point_to_screen(rect, p), 3.0, color);
             }
+
+            // 車両限界位置（中心線から±1.4mオフセット線の交点）
+            if let Some(cp) = g.clearance_point(1.4) {
+                let pos = app.viewport.world_point_to_screen(rect, cp);
+                let c = egui::Color32::from_rgb(180, 0, 180);
+                painter.circle_stroke(pos, 5.0, egui::Stroke::new(2.0, c));
+                painter.line_segment([pos + egui::vec2(-4.0, -4.0), pos + egui::vec2(4.0, 4.0)], egui::Stroke::new(1.5, c));
+                painter.line_segment([pos + egui::vec2(-4.0, 4.0), pos + egui::vec2(4.0, -4.0)], egui::Stroke::new(1.5, c));
+                if app.display.show_labels {
+                    painter.text(
+                        pos + egui::vec2(6.0, -6.0),
+                        egui::Align2::LEFT_BOTTOM,
+                        format!("CL{}", id),
+                        egui::FontId::proportional(10.0),
+                        c,
+                    );
+                }
+            }
         }
     }
 
