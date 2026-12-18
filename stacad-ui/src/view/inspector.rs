@@ -217,57 +217,70 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 return;
             };
             let mut name = e.name.clone().unwrap_or_default();
-            ui.add(egui::DragValue::new(&mut e.id).prefix("id ").speed(1.0));
+            let mut changed = false;
+            changed |= ui
+                .add(egui::DragValue::new(&mut e.id).prefix("id ").speed(1.0))
+                .changed();
             ui.horizontal(|ui| {
                 ui.label("name");
-                ui.text_edit_singleline(&mut name);
+                changed |= ui.text_edit_singleline(&mut name).changed();
             });
-            ui.add(
-                egui::DragValue::new(&mut e.from_node)
-                    .prefix("from_node ")
-                    .speed(1.0),
-            );
-            ui.add(
-                egui::DragValue::new(&mut e.to_node)
-                    .prefix("to_node ")
-                    .speed(1.0),
-            );
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut e.from_node)
+                        .prefix("from_node ")
+                        .speed(1.0),
+                )
+                .changed();
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut e.to_node)
+                        .prefix("to_node ")
+                        .speed(1.0),
+                )
+                .changed();
             let mut align = e.alignment_id.unwrap_or(0);
-            ui.add(
-                egui::DragValue::new(&mut align)
-                    .prefix("alignment_id(0=none) ")
-                    .speed(1.0),
-            );
-            ui.add(
-                egui::DragValue::new(&mut e.start_kp_m)
-                    .prefix("start_kp_m ")
-                    .speed(0.1),
-            );
-            ui.add(
-                egui::DragValue::new(&mut e.end_kp_m)
-                    .prefix("end_kp_m ")
-                    .speed(0.1),
-            );
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut align)
+                        .prefix("alignment_id(0=none) ")
+                        .speed(1.0),
+                )
+                .changed();
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut e.start_kp_m)
+                        .prefix("start_kp_m ")
+                        .speed(0.1),
+                )
+                .changed();
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut e.end_kp_m)
+                        .prefix("end_kp_m ")
+                        .speed(0.1),
+                )
+                .changed();
             let mut has_length = e.length_m.is_some();
             let mut length = e.length_m.unwrap_or((e.end_kp_m - e.start_kp_m).abs());
-            ui.checkbox(&mut has_length, "length_m (未指定なら kp差)");
-            ui.add(
-                egui::DragValue::new(&mut length)
-                    .prefix("length_m ")
-                    .speed(0.1),
-            );
-            let start_s_m = e.start_kp_m;
-            let end_s_m = e.end_kp_m;
-            if ui.button("適用").clicked() {
+            changed |= ui.checkbox(&mut has_length, "length_m (未指定なら kp差)").changed();
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut length)
+                        .prefix("length_m ")
+                        .speed(0.1),
+                )
+                .changed();
+            ui.label("変更は即時反映されます");
+            if changed {
                 let new_id = e.id;
                 e.name = if name.is_empty() { None } else { Some(name) };
                 e.alignment_id = if align == 0 { None } else { Some(align) };
                 e.length_m = if has_length { Some(length) } else { None };
-                app.apply_edit(EditCommand::SetEdge { id, edge: e });
+                app.apply_edit(EditCommand::SetEdge { id, edge: e.clone() });
                 if new_id != id {
                     app.selection = Some(Selection::Edge { id: new_id });
                 }
-                return;
             }
             ui.separator();
             ui.label("LRS（距離程）");
@@ -276,7 +289,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     app.apply_edit(EditCommand::ApplyLrsChainage {
                         anchor_edge_id: id,
                         anchor_at_from_node: true,
-                        start_s_m,
+                        start_s_m: e.start_kp_m,
                     });
                     app.status = Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
                 }
@@ -284,12 +297,12 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     app.apply_edit(EditCommand::ApplyLrsChainage {
                         anchor_edge_id: id,
                         anchor_at_from_node: false,
-                        start_s_m: end_s_m,
+                        start_s_m: e.end_kp_m,
                     });
                     app.status = Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
                 }
             });
-            ui.small("選択Edgeのstart/end_kp_mを起点に、接続Edgeへ累積距離程を設定します。分岐器ポートを通じた接続も辿ります。");
+            ui.small("選択Edgeのstart/end_kp_mを起点に、接続Edgeへ累積距離程を設定します。分岐器ポートを通じた接続も辿り、分岐器内部長も加算します。");
         }
         Selection::Port { id } => {
             let Some(yard) = &app.document.project.yard else {

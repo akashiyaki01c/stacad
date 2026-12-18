@@ -58,20 +58,23 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
 
         // 端点Nodeから接続先Edgeへ連鎖。
         let end_s = if cur.at_from_node { end_s_m } else { start_s_m };
-        let mut frontier_nodes = vec![end_node];
-        // 分岐器を通じて接続しているポートNodeにも伝播する（分岐器内部長はここでは0として扱う）
+        let mut frontier: Vec<(u32, f64)> = vec![(end_node, end_s)];
+        // 分岐器を通じて接続しているポートNodeにも伝播する（分岐器内部の経路長を加算）
         for t in &yard.turnouts {
             let Some(ports) = &t.ports else { continue; };
             let pn = [ports.common, ports.normal, ports.reverse];
             if pn.contains(&end_node) {
+                let g = t.geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
                 for n in pn {
-                    if n != 0 && !frontier_nodes.contains(&n) {
-                        frontier_nodes.push(n);
+                    if n == 0 || frontier.iter().any(|(nn, _)| *nn == n) {
+                        continue;
                     }
+                    let add = turnout_port_path_length_m(&g, ports, end_node, n);
+                    frontier.push((n, end_s + add));
                 }
             }
         }
-        for node_id in frontier_nodes {
+        for (node_id, s_at_node) in frontier {
             for next in yard.topology.edges.iter().filter(|e| e.id != edge.id) {
                 if out.contains_key(&next.id) {
                     continue;
@@ -80,13 +83,13 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
                     q.push_back(LrsAnchor {
                         edge_id: next.id,
                         at_from_node: true,
-                        s_m: end_s,
+                        s_m: s_at_node,
                     });
                 } else if next.to_node == node_id {
                     q.push_back(LrsAnchor {
                         edge_id: next.id,
                         at_from_node: false,
-                        s_m: end_s,
+                        s_m: s_at_node,
                     });
                 }
             }
@@ -94,6 +97,32 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
     }
 
     out
+}
+
+fn turnout_port_path_length_m(
+    g: &crate::turnout::TurnoutGeometry,
+    ports: &crate::turnout::TurnoutPorts,
+    from_node: u32,
+    to_node: u32,
+) -> f64 {
+    if from_node == to_node {
+        return 0.0;
+    }
+    let d = |node: u32| -> Option<f64> {
+        if node == ports.common {
+            Some(0.0)
+        } else if node == ports.normal {
+            Some(g.normal_length_m)
+        } else if node == ports.reverse {
+            Some(g.reverse_length_m)
+        } else {
+            None
+        }
+    };
+    match (d(from_node), d(to_node)) {
+        (Some(a), Some(b)) => (a - b).abs(),
+        _ => 0.0,
+    }
 }
 
 /// 連鎖結果をEdgeの start_kp_m/end_kp_m に適用したコピーを返す。
@@ -169,11 +198,14 @@ mod tests {
         let chain = propagate_chainage(&yard, LrsAnchor { edge_id: 100, at_from_node: true, s_m: 100.0 });
         assert_eq!(chain.get(&100).unwrap().start_s_m, 100.0);
         assert_eq!(chain.get(&100).unwrap().end_s_m, 105.0);
-        // turnout common(1) -> normal(2)
-        assert_eq!(chain.get(&101).unwrap().start_s_m, 105.0);
-        assert_eq!(chain.get(&101).unwrap().end_s_m, 115.0);
+        // turnout common(1) -> normal(2) : 分岐器内長（common->normal）を加算
+        let g = yard.turnouts[0].geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
+        let s_normal = 105.0 + g.normal_length_m;
+        assert!((chain.get(&101).unwrap().start_s_m - s_normal).abs() < 1e-6);
+        assert!((chain.get(&101).unwrap().end_s_m - (s_normal + 10.0)).abs() < 1e-6);
         // turnout common(1) -> reverse(3)
-        assert_eq!(chain.get(&102).unwrap().start_s_m, 105.0);
-        assert_eq!(chain.get(&102).unwrap().end_s_m, 115.0);
+        let s_reverse = 105.0 + g.reverse_length_m;
+        assert!((chain.get(&102).unwrap().start_s_m - s_reverse).abs() < 1e-6);
+        assert!((chain.get(&102).unwrap().end_s_m - (s_reverse + 10.0)).abs() < 1e-6);
     }
 }
