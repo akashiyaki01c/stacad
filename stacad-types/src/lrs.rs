@@ -286,12 +286,67 @@ mod tests {
         // edge100: to_node=1(common), from_node=10。common側がend_s_m。逆向きに伝播したので from->to は減少。
         assert!((chain.get(&100).unwrap().end_s_m - s_common).abs() < 1e-6);
         assert!((chain.get(&100).unwrap().start_s_m - (s_common + 5.0)).abs() < 1e-6);
-        // normal から reverse へは (reverse-normal) だけ増加（通常 reverse>normal なので増加）
-        // ただし reverse は common から reverse_length_m の位置なので
-        // normal(=common+normal_length) から reverse(=common+reverse_length) へは + (reverse-normal)
+        // normal から reverse へは (reverse-normal) だけ変化
         let s_reverse = 100.0 + (g.reverse_length_m - g.normal_length_m);
         // edge102: from_node=3(reverse), to_node=30。増加方向で reverse->30
         assert!((chain.get(&102).unwrap().start_s_m - s_reverse).abs() < 1e-6);
         assert!((chain.get(&102).unwrap().end_s_m - (s_reverse + 10.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn reverse_entry_gives_common_added_and_normal_same_level_for_simple_turnout() {
+        // ユーザー報告ケース: reverse側から距離程を加算して分岐器に入る
+        // common は加算、normal は common から減算（= reverseと同レベル、ratio=1.0なので同長）
+        let yard = StationYard {
+            id: 1,
+            name: None,
+            alignments: vec![],
+            topology: Topology {
+                nodes: vec![
+                    Node { id: 1, kind: Default::default(), position: Some(p(0.0,0.0)), name: None },
+                    Node { id: 2, kind: Default::default(), position: Some(p(10.0,0.0)), name: None },
+                    Node { id: 3, kind: Default::default(), position: Some(p(10.0,1.0)), name: None },
+                    Node { id: 10, kind: Default::default(), position: Some(p(-5.0,0.0)), name: None },
+                    Node { id: 20, kind: Default::default(), position: Some(p(20.0,0.0)), name: None },
+                    Node { id: 30, kind: Default::default(), position: Some(p(20.0,2.0)), name: None },
+                ],
+                edges: vec![
+                    // common側: node1 -> node10 (commonから外へ)
+                    Edge { id: 100, name: None, from_node: 1, to_node: 10, alignment_id: Some(1), start_kp_m: 0.0, end_kp_m: 5.0, length_m: Some(5.0) },
+                    // normal側: node2 -> node20
+                    Edge { id: 101, name: None, from_node: 2, to_node: 20, alignment_id: Some(2), start_kp_m: 0.0, end_kp_m: 10.0, length_m: Some(10.0) },
+                    // reverse側: node30 -> node3 (外からreverseへ来る向き。3側が大きい)
+                    Edge { id: 102, name: None, from_node: 30, to_node: 3, alignment_id: Some(3), start_kp_m: 160.0, end_kp_m: 172.0, length_m: Some(12.0) },
+                ],
+                ports: vec![],
+            },
+            turnouts: vec![Turnout {
+                id: 1,
+                position: p(0.0,0.0),
+                angle: 0.0,
+                number: 10.0,
+                branch_ratio: 1.0,
+                ports: Some(TurnoutPorts { common: 1, normal: 2, reverse: 3 }),
+                branch_side: Some(1.0),
+            }],
+            track_circuits: vec![],
+            signals: vec![],
+            routes: vec![],
+        };
+
+        let chain = propagate_chainage(&yard, LrsAnchor { edge_id: 102, at_from_node: false, s_m: 172.0, increasing_from_to: true });
+        let g = yard.turnouts[0].geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
+        // reverse(3) = 172.0 から分岐器へ入る
+        let s_common = 172.0 + g.reverse_length_m;
+        let s_normal = 172.0 + (g.reverse_length_m - g.normal_length_m);
+        // common側: from_node=1(common) なので start が common
+        assert!((chain.get(&100).unwrap().start_s_m - s_common).abs() < 1e-6, "common side start");
+        assert!((chain.get(&100).unwrap().end_s_m - (s_common + 5.0)).abs() < 1e-6, "common side end");
+        // normal側: ratio=1.0 なので normal_length == reverse_length、normalはreverseと同レベル
+        assert!((g.normal_length_m - g.reverse_length_m).abs() < 1e-6, "simple turnout lengths should match");
+        assert!((chain.get(&101).unwrap().start_s_m - s_normal).abs() < 1e-6, "normal should not be added like common");
+        assert!((chain.get(&101).unwrap().end_s_m - (s_normal + 10.0)).abs() < 1e-6);
+        // normal は common より減っている（reverseと同レベル）
+        assert!(chain.get(&101).unwrap().start_s_m < chain.get(&100).unwrap().start_s_m);
     }
 }
