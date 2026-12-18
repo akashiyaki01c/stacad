@@ -139,6 +139,15 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
     // track circuits
     if app.display.show_track_circuits {
         if let Some(yard) = &app.document.project.yard {
+            if yard.track_circuits.is_empty() {
+                painter.text(
+                    rect.min + egui::vec2(8.0, 8.0),
+                    egui::Align2::LEFT_TOP,
+                    "軌道回路なし: ツールバー「軌道回路」で Edge をクリックして追加",
+                    egui::FontId::proportional(12.0),
+                    egui::Color32::from_rgb(130, 130, 130),
+                );
+            }
             for tc in &yard.track_circuits {
                 let selected = app.selection == Some(Selection::TrackCircuit { id: tc.id });
                 let color = if selected {
@@ -169,15 +178,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         };
                         for (boundary, p) in [(r.from_m, sa), (r.to_m, sb)] {
                             painter.line_segment(
-                                [p - normal * 7.0, p + normal * 7.0],
-                                egui::Stroke::new(2.0, boundary_color),
+                                [p - normal * 9.0, p + normal * 9.0],
+                                egui::Stroke::new(3.0, boundary_color),
                             );
+                            painter.circle_filled(p, 3.5, boundary_color);
                             if app.display.show_labels {
                                 painter.text(
-                                    p + normal * 10.0,
+                                    p + normal * 12.0,
                                     egui::Align2::CENTER_CENTER,
-                                    format!("TC{}:{:.0}", tc.id, boundary),
-                                    egui::FontId::proportional(9.0),
+                                    format!("TC{}:{:.0}m", tc.id, boundary),
+                                    egui::FontId::proportional(11.0),
                                     boundary_color,
                                 );
                             }
@@ -754,4 +764,24 @@ fn palette(i: usize) -> egui::Color32 {
     ];
     let (r, g, b) = COLORS[i % COLORS.len()];
     egui::Color32::from_rgb(r, g, b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn track_circuit_range_points_are_resolved() {
+        let mut app = StacadApp::default();
+        app.open_path(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../examples/station-yard.json"
+        )));
+        let yard = app.document.project.yard.as_ref().unwrap();
+        let tc = &yard.track_circuits[0];
+        let r = &tc.ranges[0];
+        let pts = edge_range_points(&app, yard, r.edge_id, r.from_m, r.to_m);
+        assert!(pts.is_some(), "range points should resolve");
+    }
 }
