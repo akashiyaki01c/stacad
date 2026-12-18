@@ -146,16 +146,42 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 } else {
                     egui::Color32::from_rgba_unmultiplied(80, 160, 255, 70)
                 };
+                let boundary_color = if selected {
+                    egui::Color32::from_rgb(180, 70, 0)
+                } else {
+                    egui::Color32::from_rgb(30, 90, 170)
+                };
                 for r in &tc.ranges {
                     if let Some((a, b)) = edge_range_points(app, yard, r.edge_id, r.from_m, r.to_m)
                     {
-                        painter.line_segment(
-                            [
-                                app.viewport.world_point_to_screen(rect, a),
-                                app.viewport.world_point_to_screen(rect, b),
-                            ],
-                            egui::Stroke::new(6.0_f32, color),
+                        let (sa, sb) = (
+                            app.viewport.world_point_to_screen(rect, a),
+                            app.viewport.world_point_to_screen(rect, b),
                         );
+                        painter.line_segment([sa, sb], egui::Stroke::new(6.0_f32, color));
+
+                        // 軌道回路の境界（range の両端）に直角のマークを付ける
+                        let dir = (sb - sa).normalized();
+                        let normal = if dir.length_sq() > 1e-6 {
+                            egui::vec2(-dir.y, dir.x)
+                        } else {
+                            egui::vec2(0.0, 1.0)
+                        };
+                        for (boundary, p) in [(r.from_m, sa), (r.to_m, sb)] {
+                            painter.line_segment(
+                                [p - normal * 7.0, p + normal * 7.0],
+                                egui::Stroke::new(2.0, boundary_color),
+                            );
+                            if app.display.show_labels {
+                                painter.text(
+                                    p + normal * 10.0,
+                                    egui::Align2::CENTER_CENTER,
+                                    format!("TC{}:{:.0}", tc.id, boundary),
+                                    egui::FontId::proportional(9.0),
+                                    boundary_color,
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -687,8 +713,24 @@ fn edge_range_points(
             .1
             .as_ref()
             .ok()?;
-        let p1 = built.point_at(edge.start_kp_m + from_m).ok()?;
-        let p2 = built.point_at(edge.start_kp_m + to_m).ok()?;
+        // Edge の kp は絶対距離程、BuiltAlignment は線形の start_kp_m 基準。
+        // Edge 始点(from_node)側が線形のどちら端かで対応付ける。
+        let kp_at = |offset_m: f64| -> Option<f64> {
+            let span = edge.end_kp_m - edge.start_kp_m;
+            let u = if span.abs() <= 1e-9 {
+                0.0
+            } else {
+                offset_m / span
+            };
+            let (from_kp, to_kp) = if edge.start_kp_m <= edge.end_kp_m {
+                (built.start_kp_m(), built.end_kp_m())
+            } else {
+                (built.end_kp_m(), built.start_kp_m())
+            };
+            Some(from_kp + (to_kp - from_kp) * u)
+        };
+        let p1 = built.point_at(kp_at(from_m)?).ok()?;
+        let p2 = built.point_at(kp_at(to_m)?).ok()?;
         return Some((p1, p2));
     }
     let p1 = *app.resolved.node_positions.get(&edge.from_node)?;
