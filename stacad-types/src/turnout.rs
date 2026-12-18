@@ -94,89 +94,71 @@ impl TurnoutGeometry {
         self.reverse_point_at(t)
     }
 
-    /// 車両限界位置（分岐側と直線側が干渉しない限界）。
-    /// half_width_m: 軌道中心線から車両側面までの距離 [m]（例 1.4）。
+    /// 車両限界位置（分岐側と直線側の車両が干渉しない限界）。
+    /// `half_width_m` は軌道中心線から車両側面までの距離 [m]（例: 1.4）。
+    ///
+    /// common を原点、直進方向を +x、分岐側を +y としたローカル座標で、
+    /// reverse 中心線から normal 側へオフセットした線と、
+    /// normal 中心線から reverse 側へオフセットした線の交点を返す。
+    /// 交点は分岐器端より先（接続する Edge 側）に来るのが通常。
     pub fn clearance_point(&self, half_width_m: f64) -> Option<Point2> {
         let hw = half_width_m.abs();
         if hw <= 1e-9 {
             return Some(self.common);
         }
-        // ローカル座標: common を原点、直進方向を +x、branch_side が +y
         let (cx, cy) = xy(self.common);
         let (nx, ny) = xy(self.normal);
-        let dx = nx - cx;
-        let dy = ny - cy;
-        let alpha = dy.atan2(dx);
+        let alpha = (ny - cy).atan2(nx - cx);
         let cos_a = alpha.cos();
         let sin_a = alpha.sin();
-        let to_local = |p: Point2| -> (f64, f64) {
-            let (px, py) = xy(p);
-            let rx = px - cx;
-            let ry = py - cy;
-            (rx * cos_a + ry * sin_a, -rx * sin_a + ry * cos_a)
-        };
-        let to_global = |x: f64, y: f64| -> Point2 {
+        let to_global = |x: f64, y: f64| {
             Point2::new(
                 Length::new::<meter>(cx + x * cos_a - y * sin_a),
                 Length::new::<meter>(cy + x * sin_a + y * cos_a),
             )
         };
-
-        // reverse 側の内側（normalに向く側）オフセット円弧と、
-        // normal 側の内側（reverseに向く側）オフセット線の交点を求める。
-        // branch_side=+1 のとき reverse は +y 側、normal は 0（直線）または -y 側。
         let side = if self.branch_side >= 0.0 { 1.0 } else { -1.0 };
 
-        // reverse offset arc: center は local で (0, side*Rr), 半径は Rr - hw（内側）
         let rr = self.reverse_radius_m;
-        if rr <= hw {
+        if rr <= 0.0 {
             return None;
         }
-        let r_off = rr - hw;
-        let center = (0.0, side * rr);
+        // reverse の中心はローカル (0, side*Rr)。normal 側へオフセットするので半径は Rr + hw。
+        let r_off_reverse = rr + hw;
+        let center_reverse_y = side * rr;
 
-        // normal 側の代表線（オフセット）
-        if self.normal_angle_rad.abs() <= 1e-12 || self.normal_radius_m <= 0.0 {
-            // 直線 normal: y=0。reverseに向く側は y = side*hw
-            let y_line = side * hw;
-            // (x - 0)^2 + (y_line - side*rr)^2 = r_off^2
-            let dyc = y_line - center.1;
-            let rem = r_off * r_off - dyc * dyc;
+        let (x, y) = if self.normal_angle_rad.abs() <= 1e-12 || self.normal_radius_m <= 0.0 {
+            // 片開き: normal は直線 y=0。normal 側オフセット線は y = side*hw。
+            let y = side * hw;
+            let dy = y - center_reverse_y;
+            let rem = r_off_reverse * r_off_reverse - dy * dy;
             if rem < 0.0 {
                 return None;
             }
-            let x = rem.sqrt();
-            // 交点は分岐器の前方(x>0)
-            if x <= 0.0 {
+            (rem.sqrt(), y)
+        } else {
+            // 両開き: normal も円弧。中心 (0, -side*Rn)、オフセット半径 Rn + hw。
+            let rn = self.normal_radius_m;
+            let r_off_normal = rn + hw;
+            let center_normal_y = -side * rn;
+            // 2円の交点（引き算して y を求める）
+            // -2*side*(Rr+Rn)*y = 2*hw*(Rr-Rn)
+            let y = -side * hw * (rr - rn) / (rr + rn);
+            let dy = y - center_reverse_y;
+            let rem = r_off_reverse * r_off_reverse - dy * dy;
+            if rem < 0.0 {
                 return None;
             }
-            return Some(to_global(x, y_line));
-        }
-
-        // 両開き（normal も曲線）の場合: normal 側オフセット円弧との交点
-        let rn = self.normal_radius_m;
-        if rn <= hw {
+            // normal 側の円とも交わっていることを確認
+            let dy_n = y - center_normal_y;
+            if (dy_n * dy_n) > r_off_normal * r_off_normal + 1e-6 {
+                return None;
+            }
+            (rem.sqrt(), y)
+        };
+        if x <= 0.0 || !x.is_finite() {
             return None;
         }
-        let r_off_n = rn - hw;
-        let center_n = (0.0, -side * rn);
-        // 2円交点: |p-c1|=r1, |p-c2|=r2, c1=(0,side*rr), c2=(0,-side*rn)
-        // x^2 + (y-side*rr)^2 = r1^2, x^2 + (y+side*rn)^2 = r2^2
-        // 引き算: -2*y*side*rr - rr^2? better expand:
-        // y^2 - 2*side*rr*y + rr^2 = r1^2 - x^2
-        // y^2 + 2*side*rn*y + rn^2 = r2^2 - x^2
-        // subtract: -2*side*rr*y - 2*side*rn*y + rr^2 - rn^2 = r1^2 - r2^2
-        // -2*side*(rr+rn)*y = r1^2 - r2^2 - rr^2 + rn^2
-        let denom = -2.0 * side * (rr + rn);
-        if denom.abs() <= 1e-12 {
-            return None;
-        }
-        let y = (r_off * r_off - r_off_n * r_off_n - rr * rr + rn * rn) / denom;
-        let rem = r_off * r_off - (y - center.1) * (y - center.1);
-        if rem < 0.0 {
-            return None;
-        }
-        let x = rem.sqrt();
         Some(to_global(x, y))
     }
 }
