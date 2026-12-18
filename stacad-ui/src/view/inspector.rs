@@ -256,6 +256,8 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     .prefix("length_m ")
                     .speed(0.1),
             );
+            let start_s_m = e.start_kp_m;
+            let end_s_m = e.end_kp_m;
             if ui.button("適用").clicked() {
                 let new_id = e.id;
                 e.name = if name.is_empty() { None } else { Some(name) };
@@ -265,7 +267,29 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 if new_id != id {
                     app.selection = Some(Selection::Edge { id: new_id });
                 }
+                return;
             }
+            ui.separator();
+            ui.label("LRS（距離程）");
+            ui.horizontal(|ui| {
+                if ui.button("from_node起点で接続へ伝播").clicked() {
+                    app.apply_edit(EditCommand::ApplyLrsChainage {
+                        anchor_edge_id: id,
+                        anchor_at_from_node: true,
+                        start_s_m,
+                    });
+                    app.status = Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
+                }
+                if ui.button("to_node起点で逆向き伝播").clicked() {
+                    app.apply_edit(EditCommand::ApplyLrsChainage {
+                        anchor_edge_id: id,
+                        anchor_at_from_node: false,
+                        start_s_m: end_s_m,
+                    });
+                    app.status = Some("LRS距離程を接続要素へ伝播しました（分岐器接続を含む）".to_string());
+                }
+            });
+            ui.small("選択Edgeのstart/end_kp_mを起点に、接続Edgeへ累積距離程を設定します。分岐器ポートを通じた接続も辿ります。");
         }
         Selection::Port { id } => {
             let Some(yard) = &app.document.project.yard else {

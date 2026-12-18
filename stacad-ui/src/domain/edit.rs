@@ -115,6 +115,13 @@ pub enum EditCommand {
         route: Route,
     },
 
+    /// 選択Edgeを起点に、接続（分岐器ポート接続を含む）へLRS距離程を伝播する。
+    ApplyLrsChainage {
+        anchor_edge_id: u32,
+        anchor_at_from_node: bool,
+        start_s_m: f64,
+    },
+
     AddPort(Port),
     RemovePort {
         id: u32,
@@ -453,6 +460,26 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             sync_port_owner(yard, &port);
             if id != new_id {
                 // Port自体を参照するIDは現状持たないため、ID変更時は値更新のみ。
+            }
+        }
+
+        EditCommand::ApplyLrsChainage {
+            anchor_edge_id,
+            anchor_at_from_node,
+            start_s_m,
+        } => {
+            let yard = yard_mut(doc)?;
+            let anchor = stacad_types::lrs::LrsAnchor {
+                edge_id: anchor_edge_id,
+                at_from_node: anchor_at_from_node,
+                s_m: start_s_m,
+            };
+            let updated = stacad_types::lrs::apply_chainage_to_edges(yard, anchor);
+            // anchorが存在しない場合は何も変えない
+            if yard.topology.edges.iter().any(|e| e.id == anchor_edge_id) {
+                yard.topology.edges = updated;
+            } else {
+                return Err(format!("edge {anchor_edge_id} not found"));
             }
         }
     }
