@@ -521,13 +521,17 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 return;
             };
             let mut name = tc.name.clone().unwrap_or_default();
-            ui.add(egui::DragValue::new(&mut tc.id).prefix("id ").speed(1.0));
+            let mut changed = false;
+            changed |= ui
+                .add(egui::DragValue::new(&mut tc.id).prefix("id ").speed(1.0))
+                .changed();
             ui.horizontal(|ui| {
                 ui.label("name");
-                ui.text_edit_singleline(&mut name);
+                changed |= ui.text_edit_singleline(&mut name).changed();
             });
             ui.horizontal(|ui| {
                 ui.label("kind");
+                let prev = tc.kind;
                 egui::ComboBox::from_id_salt("tc_kind")
                     .selected_text(format!("{:?}", tc.kind))
                     .show_ui(ui, |ui| {
@@ -536,22 +540,29 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         ui.selectable_value(&mut tc.kind, TrackCircuitKind::Block, "Block");
                         ui.selectable_value(&mut tc.kind, TrackCircuitKind::Other, "Other");
                     });
+                changed |= prev != tc.kind;
             });
             ui.label("ranges (edge_id, from_m, to_m)");
             let mut remove = None;
             for (i, r) in tc.ranges.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut r.edge_id)
-                            .prefix("edge ")
-                            .speed(1.0),
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut r.from_m)
-                            .prefix("from ")
-                            .speed(0.1),
-                    );
-                    ui.add(egui::DragValue::new(&mut r.to_m).prefix("to ").speed(0.1));
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut r.edge_id)
+                                .prefix("edge ")
+                                .speed(1.0),
+                        )
+                        .changed();
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut r.from_m)
+                                .prefix("from ")
+                                .speed(0.1),
+                        )
+                        .changed();
+                    changed |= ui
+                        .add(egui::DragValue::new(&mut r.to_m).prefix("to ").speed(0.1))
+                        .changed();
                     if ui.button("x").clicked() {
                         remove = Some(i);
                     }
@@ -559,6 +570,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             }
             if let Some(i) = remove {
                 tc.ranges.remove(i);
+                changed = true;
             }
             if ui.button("range追加").clicked() {
                 let edge_id = tc
@@ -572,8 +584,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     from_m: 0.0,
                     to_m: 10.0,
                 });
+                changed = true;
             }
-            if ui.button("適用").clicked() {
+            ui.label("変更は即時反映されます");
+            if changed {
                 let new_id = tc.id;
                 tc.name = if name.is_empty() { None } else { Some(name) };
                 app.apply_edit(EditCommand::SetTrackCircuit { id, tc });

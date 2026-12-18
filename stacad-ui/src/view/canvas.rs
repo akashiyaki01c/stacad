@@ -554,6 +554,18 @@ fn hit_test(app: &StacadApp, rect: egui::Rect, pointer: egui::Pos2) -> Option<Se
                 }
             }
         }
+        if app.display.show_track_circuits {
+            for tc in &yard.track_circuits {
+                for r in &tc.ranges {
+                    if let Some((a, b)) = edge_range_points(app, yard, r.edge_id, r.from_m, r.to_m) {
+                        let a = app.viewport.world_point_to_screen(rect, a);
+                        let b = app.viewport.world_point_to_screen(rect, b);
+                        let dist = distance_to_segment(pointer, a, b);
+                        consider(dist, Selection::TrackCircuit { id: tc.id }, 7.0);
+                    }
+                }
+            }
+        }
     }
     best.map(|(_, s)| s)
 }
