@@ -128,6 +128,9 @@ pub enum EditCommand {
 pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> {
     match cmd {
         EditCommand::AddAlignment { id } => {
+            if alignments_mut(doc).iter().any(|a| a.id == id) {
+                return Err(format!("alignment id {id} already exists"));
+            }
             let a = Alignment {
                 id,
                 name: Some(format!("Alignment {id}")),
@@ -138,8 +141,18 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         }
         EditCommand::RemoveAlignment { id } => {
             alignments_mut(doc).retain(|a| a.id != id);
+            if let Some(yard) = doc.project.yard.as_mut() {
+                for e in &mut yard.topology.edges {
+                    if e.alignment_id == Some(id) {
+                        e.alignment_id = None;
+                    }
+                }
+            }
         }
         EditCommand::SetAlignmentId { id, alignment_id } => {
+            if id != alignment_id && alignments_mut(doc).iter().any(|a| a.id == alignment_id) {
+                return Err(format!("alignment id {alignment_id} already exists"));
+            }
             {
                 let a = alignment_mut(doc, id)?;
                 a.id = alignment_id;
@@ -158,7 +171,11 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             alignment_id,
             point,
         } => {
-            alignment_mut(doc, alignment_id)?.points.push(point);
+            let a = alignment_mut(doc, alignment_id)?;
+            if a.points.iter().any(|p| p.id == point.id) {
+                return Err(format!("point id {} already exists", point.id));
+            }
+            a.points.push(point);
         }
         EditCommand::RemovePoint {
             alignment_id,
@@ -182,12 +199,30 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             point_id,
             point,
         } => {
-            let p = point_mut(doc, alignment_id, point_id)?;
+            let a = alignment_mut(doc, alignment_id)?;
+            if point.id != point_id && a.points.iter().any(|p| p.id == point.id) {
+                return Err(format!("point id {} already exists", point.id));
+            }
+            let p = a
+                .points
+                .iter_mut()
+                .find(|p| p.id == point_id)
+                .ok_or_else(|| format!("point {point_id} not found"))?;
             *p = point;
         }
 
-        EditCommand::AddNode(node) => yard_mut(doc)?.topology.nodes.push(node),
-        EditCommand::RemoveNode { id } => yard_mut(doc)?.topology.nodes.retain(|n| n.id != id),
+        EditCommand::AddNode(node) => {
+            let yard = yard_mut(doc)?;
+            if yard.topology.nodes.iter().any(|n| n.id == node.id) {
+                return Err(format!("node id {} already exists", node.id));
+            }
+            yard.topology.nodes.push(node);
+        }
+        EditCommand::RemoveNode { id } => {
+            let yard = yard_mut(doc)?;
+            yard.topology.nodes.retain(|n| n.id != id);
+            cleanup_dangling_refs(yard);
+        }
         EditCommand::MoveNode { id, x_m, y_m } => {
             let n = yard_mut(doc)?
                 .topology
@@ -203,6 +238,9 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetNode { id, node } => {
             let yard = yard_mut(doc)?;
             let new_id = node.id;
+            if new_id != id && yard.topology.nodes.iter().any(|n| n.id == new_id) {
+                return Err(format!("node id {new_id} already exists"));
+            }
             let n = yard
                 .topology
                 .nodes
@@ -215,11 +253,24 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             }
         }
 
-        EditCommand::AddEdge(edge) => yard_mut(doc)?.topology.edges.push(edge),
-        EditCommand::RemoveEdge { id } => yard_mut(doc)?.topology.edges.retain(|e| e.id != id),
+        EditCommand::AddEdge(edge) => {
+            let yard = yard_mut(doc)?;
+            if yard.topology.edges.iter().any(|e| e.id == edge.id) {
+                return Err(format!("edge id {} already exists", edge.id));
+            }
+            yard.topology.edges.push(edge);
+        }
+        EditCommand::RemoveEdge { id } => {
+            let yard = yard_mut(doc)?;
+            yard.topology.edges.retain(|e| e.id != id);
+            cleanup_edge_refs(yard);
+        }
         EditCommand::SetEdge { id, edge } => {
             let yard = yard_mut(doc)?;
             let new_id = edge.id;
+            if new_id != id && yard.topology.edges.iter().any(|e| e.id == new_id) {
+                return Err(format!("edge id {new_id} already exists"));
+            }
             let e = yard
                 .topology
                 .edges
@@ -232,8 +283,49 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             }
         }
 
-        EditCommand::AddTurnout(turnout) => yard_mut(doc)?.turnouts.push(turnout),
-        EditCommand::RemoveTurnout { id } => yard_mut(doc)?.turnouts.retain(|t| t.id != id),
+        EditCommand::AddTurnout(turnout) => {
+            let yard = yard_mut(doc)?;
+            if yard.turnouts.iter().any(|t| t.id == turnout.id) {
+                return Err(format!("turnout id {} already exists", turnout.id));
+            }
+            yard.turnouts.push(turnout);
+        }
+        EditCommand::RemoveTurnout { id } => {
+            let yard = yard_mut(doc)?;
+            let removed_ports: Vec<u32> = yard
+                .turnouts
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.ports.as_ref())
+                .map(|p| vec![p.common, p.normal, p.reverse])
+                .unwrap_or_default();
+            yard.turnouts.retain(|t| t.id != id);
+            yard.topology
+                .ports
+                .retain(|p| !(p.owner_kind == PortOwnerKind::Turnout && p.owner_id == id));
+            for node_id in removed_ports {
+                if node_id == 0 {
+                    continue;
+                }
+                let still_used_by_turnout = yard.turnouts.iter().any(|t| {
+                    t.ports.as_ref().is_some_and(|p| {
+                        p.common == node_id || p.normal == node_id || p.reverse == node_id
+                    })
+                });
+                let still_used_by_port = yard.topology.ports.iter().any(|p| p.node_id == node_id);
+                if !still_used_by_turnout && !still_used_by_port {
+                    yard.topology.nodes.retain(|n| n.id != node_id);
+                    yard.topology
+                        .edges
+                        .retain(|e| e.from_node != node_id && e.to_node != node_id);
+                    yard.topology.ports.retain(|p| p.node_id != node_id);
+                    yard.routes
+                        .retain(|r| !matches!(r.end, RouteEnd::TrackEnd { node_id: n } if n == node_id));
+                }
+            }
+            cleanup_turnout_refs(yard, id);
+            cleanup_edge_refs(yard);
+        }
         EditCommand::MoveTurnout { id, x_m, y_m } => {
             let t = yard_mut(doc)?
                 .turnouts
@@ -245,6 +337,9 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
         EditCommand::SetTurnout { id, turnout } => {
             let yard = yard_mut(doc)?;
             let new_id = turnout.id;
+            if new_id != id && yard.turnouts.iter().any(|t| t.id == new_id) {
+                return Err(format!("turnout id {new_id} already exists"));
+            }
             let t = yard
                 .turnouts
                 .iter_mut()
@@ -257,13 +352,22 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             sync_turnout_ports(yard, &turnout);
         }
 
-        EditCommand::AddTrackCircuit(tc) => yard_mut(doc)?.track_circuits.push(tc),
+        EditCommand::AddTrackCircuit(tc) => {
+            let yard = yard_mut(doc)?;
+            if yard.track_circuits.iter().any(|t| t.id == tc.id) {
+                return Err(format!("track circuit id {} already exists", tc.id));
+            }
+            yard.track_circuits.push(tc);
+        }
         EditCommand::RemoveTrackCircuit { id } => {
             yard_mut(doc)?.track_circuits.retain(|t| t.id != id)
         }
         EditCommand::SetTrackCircuit { id, tc } => {
             let yard = yard_mut(doc)?;
             let new_id = tc.id;
+            if new_id != id && yard.track_circuits.iter().any(|t| t.id == new_id) {
+                return Err(format!("track circuit id {new_id} already exists"));
+            }
             let t = yard
                 .track_circuits
                 .iter_mut()
@@ -275,11 +379,20 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             }
         }
 
-        EditCommand::AddSignal(signal) => yard_mut(doc)?.signals.push(signal),
+        EditCommand::AddSignal(signal) => {
+            let yard = yard_mut(doc)?;
+            if yard.signals.iter().any(|s| s.id == signal.id) {
+                return Err(format!("signal id {} already exists", signal.id));
+            }
+            yard.signals.push(signal);
+        }
         EditCommand::RemoveSignal { id } => yard_mut(doc)?.signals.retain(|s| s.id != id),
         EditCommand::SetSignal { id, signal } => {
             let yard = yard_mut(doc)?;
             let new_id = signal.id;
+            if new_id != id && yard.signals.iter().any(|s| s.id == new_id) {
+                return Err(format!("signal id {new_id} already exists"));
+            }
             let s = yard
                 .signals
                 .iter_mut()
@@ -291,11 +404,20 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             }
         }
 
-        EditCommand::AddRoute(route) => yard_mut(doc)?.routes.push(route),
+        EditCommand::AddRoute(route) => {
+            let yard = yard_mut(doc)?;
+            if yard.routes.iter().any(|r| r.id == route.id) {
+                return Err(format!("route id {} already exists", route.id));
+            }
+            yard.routes.push(route);
+        }
         EditCommand::RemoveRoute { id } => yard_mut(doc)?.routes.retain(|r| r.id != id),
         EditCommand::SetRoute { id, route } => {
             let yard = yard_mut(doc)?;
             let new_id = route.id;
+            if new_id != id && yard.routes.iter().any(|r| r.id == new_id) {
+                return Err(format!("route id {new_id} already exists"));
+            }
             let r = yard
                 .routes
                 .iter_mut()
@@ -307,10 +429,20 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
             }
         }
 
-        EditCommand::AddPort(port) => yard_mut(doc)?.topology.ports.push(port),
+        EditCommand::AddPort(port) => {
+            let yard = yard_mut(doc)?;
+            if yard.topology.ports.iter().any(|p| p.id == port.id) {
+                return Err(format!("port id {} already exists", port.id));
+            }
+            yard.topology.ports.push(port);
+        }
         EditCommand::RemovePort { id } => yard_mut(doc)?.topology.ports.retain(|p| p.id != id),
         EditCommand::SetPort { id, port } => {
             let yard = yard_mut(doc)?;
+            let new_id = port.id;
+            if new_id != id && yard.topology.ports.iter().any(|p| p.id == new_id) {
+                return Err(format!("port id {new_id} already exists"));
+            }
             let p = yard
                 .topology
                 .ports
@@ -319,6 +451,9 @@ pub fn apply(doc: &mut ProjectDocument, cmd: EditCommand) -> Result<(), String> 
                 .ok_or("port not found")?;
             *p = port.clone();
             sync_port_owner(yard, &port);
+            if id != new_id {
+                // Port自体を参照するIDは現状持たないため、ID変更時は値更新のみ。
+            }
         }
     }
     doc.mark_dirty();
@@ -490,6 +625,48 @@ fn rename_route_refs(yard: &mut StationYard, old: u32, new: u32) {
             }
         }
     }
+}
+
+fn cleanup_edge_refs(yard: &mut StationYard) {
+    let edge_ids: std::collections::HashSet<u32> = yard.topology.edges.iter().map(|e| e.id).collect();
+    for tc in &mut yard.track_circuits {
+        tc.ranges.retain(|r| edge_ids.contains(&r.edge_id));
+    }
+    yard.signals
+        .retain(|s| edge_ids.contains(&s.location.edge_id));
+    for r in &mut yard.routes {
+        r.path.retain(|id| edge_ids.contains(id));
+    }
+}
+
+fn cleanup_turnout_refs(yard: &mut StationYard, turnout_id: u32) {
+    for r in &mut yard.routes {
+        r.turnout_positions.retain(|tp| tp.turnout_id != turnout_id);
+        r.conflicts.retain(|c| {
+            !matches!(c, RouteConflict::Turnout { turnout_id: tid, .. } if *tid == turnout_id)
+        });
+    }
+}
+
+fn cleanup_dangling_refs(yard: &mut StationYard) {
+    let node_ids: std::collections::HashSet<u32> = yard.topology.nodes.iter().map(|n| n.id).collect();
+    yard.topology.ports.retain(|p| node_ids.contains(&p.node_id));
+    yard.topology
+        .edges
+        .retain(|e| node_ids.contains(&e.from_node) && node_ids.contains(&e.to_node));
+    for t in &mut yard.turnouts {
+        if let Some(ports) = &t.ports {
+            if !node_ids.contains(&ports.common)
+                || !node_ids.contains(&ports.normal)
+                || !node_ids.contains(&ports.reverse)
+            {
+                t.ports = None;
+            }
+        }
+    }
+    yard.routes
+        .retain(|r| !matches!(r.end, RouteEnd::TrackEnd { node_id } if !node_ids.contains(&node_id)));
+    cleanup_edge_refs(yard);
 }
 
 fn sync_turnout_ports(yard: &mut StationYard, turnout: &Turnout) {

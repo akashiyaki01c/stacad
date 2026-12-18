@@ -320,30 +320,91 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             let Some(mut t) = yard.turnouts.iter().find(|t| t.id == id).cloned() else {
                 return;
             };
+            let geom = t.geometry_with_topology(&yard.topology, stacad_types::turnout::JAPANESE_GAUGE_M);
             let mut x = t.position.x.get::<uom::si::length::meter>();
             let mut y = t.position.y.get::<uom::si::length::meter>();
-            let mut common = t.ports.as_ref().map(|p| p.common).unwrap_or(0);
-            let mut normal = t.ports.as_ref().map(|p| p.normal).unwrap_or(0);
-            let mut reverse = t.ports.as_ref().map(|p| p.reverse).unwrap_or(0);
+            let mut normal_x = geom.normal.x.get::<uom::si::length::meter>();
+            let mut normal_y = geom.normal.y.get::<uom::si::length::meter>();
+            let mut reverse_x = geom.reverse.x.get::<uom::si::length::meter>();
+            let mut reverse_y = geom.reverse.y.get::<uom::si::length::meter>();
+            let mut common_port = t.ports.as_ref().map(|p| p.common).unwrap_or(0);
+            let mut normal_port = t.ports.as_ref().map(|p| p.normal).unwrap_or(0);
+            let mut reverse_port = t.ports.as_ref().map(|p| p.reverse).unwrap_or(0);
             let mut has_ports = t.ports.is_some();
             let mut changed = false;
             changed |= ui
                 .add(egui::DragValue::new(&mut t.id).prefix("id ").speed(1.0))
                 .changed();
-            changed |= ui
-                .add(egui::DragValue::new(&mut x).prefix("x_m ").speed(0.1))
+
+            ui.label("位置（どの端を指定しても連動して移動します）");
+            let common_x_changed = ui
+                .add(egui::DragValue::new(&mut x).prefix("common x_m ").speed(0.1))
                 .changed();
-            changed |= ui
-                .add(egui::DragValue::new(&mut y).prefix("y_m ").speed(0.1))
+            let common_y_changed = ui
+                .add(egui::DragValue::new(&mut y).prefix("common y_m ").speed(0.1))
                 .changed();
-            changed |= ui
+            let normal_x_changed = ui
                 .add(
-                    egui::DragValue::new(&mut t.angle)
-                        .prefix("angle_rad ")
-                        .speed(0.01),
+                    egui::DragValue::new(&mut normal_x)
+                        .prefix("normal(直線側) x_m ")
+                        .speed(0.1),
                 )
                 .changed();
-            ui.label(format!("angle_deg: {:.3}", t.angle.to_degrees()));
+            let normal_y_changed = ui
+                .add(
+                    egui::DragValue::new(&mut normal_y)
+                        .prefix("normal(直線側) y_m ")
+                        .speed(0.1),
+                )
+                .changed();
+            let reverse_x_changed = ui
+                .add(
+                    egui::DragValue::new(&mut reverse_x)
+                        .prefix("reverse(分岐側) x_m ")
+                        .speed(0.1),
+                )
+                .changed();
+            let reverse_y_changed = ui
+                .add(
+                    egui::DragValue::new(&mut reverse_y)
+                        .prefix("reverse(分岐側) y_m ")
+                        .speed(0.1),
+                )
+                .changed();
+            changed |= common_x_changed
+                || common_y_changed
+                || normal_x_changed
+                || normal_y_changed
+                || reverse_x_changed
+                || reverse_y_changed;
+
+            // 端点座標の指定は分岐器全体の平行移動として扱う（角度・番数・比率は維持）
+            if normal_x_changed || normal_y_changed {
+                let dx = normal_x - geom.normal.x.get::<uom::si::length::meter>();
+                let dy = normal_y - geom.normal.y.get::<uom::si::length::meter>();
+                x += dx;
+                y += dy;
+            } else if reverse_x_changed || reverse_y_changed {
+                let dx = reverse_x - geom.reverse.x.get::<uom::si::length::meter>();
+                let dy = reverse_y - geom.reverse.y.get::<uom::si::length::meter>();
+                x += dx;
+                y += dy;
+            }
+
+            let mut angle_deg = t.angle.to_degrees();
+            let angle_deg_changed = ui
+                .add(
+                    egui::DragValue::new(&mut angle_deg)
+                        .prefix("angle_deg ")
+                        .speed(0.1)
+                        .suffix("°"),
+                )
+                .changed();
+            if angle_deg_changed {
+                t.angle = angle_deg.to_radians();
+            }
+            changed |= angle_deg_changed;
+            ui.label(format!("angle_rad: {:.6}", t.angle));
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut t.number)
@@ -372,21 +433,21 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             if has_ports {
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut common)
+                        egui::DragValue::new(&mut common_port)
                             .prefix("ports.common node ")
                             .speed(1.0),
                     )
                     .changed();
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut normal)
+                        egui::DragValue::new(&mut normal_port)
                             .prefix("ports.normal node ")
                             .speed(1.0),
                     )
                     .changed();
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut reverse)
+                        egui::DragValue::new(&mut reverse_port)
                             .prefix("ports.reverse node ")
                             .speed(1.0),
                     )
@@ -402,9 +463,9 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 t.branch_side = Some(side);
                 t.ports = if has_ports {
                     Some(TurnoutPorts {
-                        common,
-                        normal,
-                        reverse,
+                        common: common_port,
+                        normal: normal_port,
+                        reverse: reverse_port,
                     })
                 } else {
                     None

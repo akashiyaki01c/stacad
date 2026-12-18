@@ -402,7 +402,7 @@ impl StacadApp {
         else {
             return;
         };
-        let id = ids::next_point_id(&a);
+        let id = ids::next_point_id_global(&self.document.project).max(ids::next_point_id(&a));
         let (x_m, y_m) = a
             .points
             .last()

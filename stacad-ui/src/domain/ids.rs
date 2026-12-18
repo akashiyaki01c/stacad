@@ -11,7 +11,28 @@ pub fn next_alignment_id(project: &AlignmentProject) -> u32 {
 }
 
 pub fn next_point_id(alignment: &Alignment) -> u32 {
+    // Alignment内で一意なら十分だが、削除後の再採番や手入力の混乱を避けるため
+    // 同一Alignment内の既存IDと衝突しない値を返す。
     alignment.points.iter().map(|p| p.id).max().unwrap_or(0) + 1
+}
+
+pub fn next_point_id_global(project: &AlignmentProject) -> u32 {
+    let mut max_id = project
+        .alignments
+        .iter()
+        .flat_map(|a| a.points.iter().map(|p| p.id))
+        .max()
+        .unwrap_or(0);
+    if let Some(yard) = &project.yard {
+        max_id = max_id.max(
+            yard.alignments
+                .iter()
+                .flat_map(|a| a.points.iter().map(|p| p.id))
+                .max()
+                .unwrap_or(0),
+        );
+    }
+    max_id + 1
 }
 
 pub fn next_node_id(yard: &StationYard) -> u32 {
