@@ -42,10 +42,10 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
         }
 
         let len = edge.length_m();
-        let (start_s_m, end_s_m, end_node) = if cur.at_from_node {
-            (cur.s_m, cur.s_m + len, edge.to_node)
+        let (start_s_m, end_s_m) = if cur.at_from_node {
+            (cur.s_m, cur.s_m + len)
         } else {
-            (cur.s_m + len, cur.s_m, edge.from_node)
+            (cur.s_m + len, cur.s_m)
         };
         out.insert(
             edge.id,
@@ -56,41 +56,42 @@ pub fn propagate_chainage(yard: &StationYard, anchor: LrsAnchor) -> HashMap<u32,
             },
         );
 
-        // 端点Nodeから接続先Edgeへ連鎖。
-        let end_s = if cur.at_from_node { end_s_m } else { start_s_m };
-        let mut frontier: Vec<(u32, f64)> = vec![(end_node, end_s)];
-        // 分岐器を通じて接続しているポートNodeにも伝播する（分岐器内部の経路長を加算）
-        for t in &yard.turnouts {
-            let Some(ports) = &t.ports else { continue; };
-            let pn = [ports.common, ports.normal, ports.reverse];
-            if pn.contains(&end_node) {
-                let g = t.geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
-                for n in pn {
-                    if n == 0 || frontier.iter().any(|(nn, _)| *nn == n) {
-                        continue;
+        // 両端から接続先Edgeへ連鎖（分岐器を通じた接続を含む）。
+        for (end_node, end_s) in [(edge.to_node, end_s_m), (edge.from_node, start_s_m)] {
+            let mut frontier: Vec<(u32, f64)> = vec![(end_node, end_s)];
+            // 分岐器内部の経路長を加算して他ポートへ伝播
+            for t in &yard.turnouts {
+                let Some(ports) = &t.ports else { continue; };
+                let pn = [ports.common, ports.normal, ports.reverse];
+                if pn.contains(&end_node) {
+                    let g = t.geometry_with_topology(&yard.topology, crate::turnout::JAPANESE_GAUGE_M);
+                    for n in pn {
+                        if n == 0 || frontier.iter().any(|(nn, _)| *nn == n) {
+                            continue;
+                        }
+                        let add = turnout_port_path_length_m(&g, ports, end_node, n);
+                        frontier.push((n, end_s + add));
                     }
-                    let add = turnout_port_path_length_m(&g, ports, end_node, n);
-                    frontier.push((n, end_s + add));
                 }
             }
-        }
-        for (node_id, s_at_node) in frontier {
-            for next in yard.topology.edges.iter().filter(|e| e.id != edge.id) {
-                if out.contains_key(&next.id) {
-                    continue;
-                }
-                if next.from_node == node_id {
-                    q.push_back(LrsAnchor {
-                        edge_id: next.id,
-                        at_from_node: true,
-                        s_m: s_at_node,
-                    });
-                } else if next.to_node == node_id {
-                    q.push_back(LrsAnchor {
-                        edge_id: next.id,
-                        at_from_node: false,
-                        s_m: s_at_node,
-                    });
+            for (node_id, s_at_node) in frontier {
+                for next in yard.topology.edges.iter().filter(|e| e.id != edge.id) {
+                    if out.contains_key(&next.id) {
+                        continue;
+                    }
+                    if next.from_node == node_id {
+                        q.push_back(LrsAnchor {
+                            edge_id: next.id,
+                            at_from_node: true,
+                            s_m: s_at_node,
+                        });
+                    } else if next.to_node == node_id {
+                        q.push_back(LrsAnchor {
+                            edge_id: next.id,
+                            at_from_node: false,
+                            s_m: s_at_node,
+                        });
+                    }
                 }
             }
         }
