@@ -724,23 +724,12 @@ fn edge_range_points(
             .as_ref()
             .ok()?;
         // Edge の kp は絶対距離程、BuiltAlignment は線形の start_kp_m 基準。
-        // Edge 始点(from_node)側が線形のどちら端かで対応付ける。
-        let kp_at = |offset_m: f64| -> Option<f64> {
-            let span = edge.end_kp_m - edge.start_kp_m;
-            let u = if span.abs() <= 1e-9 {
-                0.0
-            } else {
-                offset_m / span
-            };
-            let (from_kp, to_kp) = if edge.start_kp_m <= edge.end_kp_m {
-                (built.start_kp_m(), built.end_kp_m())
-            } else {
-                (built.end_kp_m(), built.start_kp_m())
-            };
-            Some(from_kp + (to_kp - from_kp) * u)
-        };
-        let p1 = built.point_at(kp_at(from_m)?).ok()?;
-        let p2 = built.point_at(kp_at(to_m)?).ok()?;
+        let p1 = built
+            .point_at(built_kp_for_offset(edge, built, from_m))
+            .ok()?;
+        let p2 = built
+            .point_at(built_kp_for_offset(edge, built, to_m))
+            .ok()?;
         return Some((p1, p2));
     }
     let p1 = *app.resolved.node_positions.get(&edge.from_node)?;
@@ -751,6 +740,23 @@ fn edge_range_points(
     }
     let v = p2 - p1;
     Some((p1 + v * (from_m / len), p1 + v * (to_m / len)))
+}
+
+/// Edge 始点からの距離 [m] を、線形上の kp に変換する。
+/// `start_kp_m > end_kp_m` の Edge（距離程が減少する向き）にも対応する。
+fn built_kp_for_offset(
+    edge: &stacad_types::topology::Edge,
+    built: &stacad_types::alignment::BuiltAlignment,
+    offset_m: f64,
+) -> f64 {
+    let span = (edge.end_kp_m - edge.start_kp_m).abs();
+    let u = if span <= 1e-9 { 0.0 } else { offset_m / span };
+    let (from_kp, to_kp) = if edge.start_kp_m <= edge.end_kp_m {
+        (built.start_kp_m(), built.end_kp_m())
+    } else {
+        (built.end_kp_m(), built.start_kp_m())
+    };
+    from_kp + (to_kp - from_kp) * u
 }
 
 fn palette(i: usize) -> egui::Color32 {
@@ -768,20 +774,45 @@ fn palette(i: usize) -> egui::Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::path::PathBuf;
+    use super::built_kp_for_offset;
+    use stacad_types::alignment::{AlignmentSegment, BuiltAlignment};
+    use stacad_types::point::Point2;
+    use stacad_types::topology::Edge;
+    use uom::si::f64::Length;
+    use uom::si::length::meter;
+
+    fn p(x: f64, y: f64) -> Point2 {
+        Point2::new(Length::new::<meter>(x), Length::new::<meter>(y))
+    }
+
+    fn built() -> BuiltAlignment {
+        BuiltAlignment {
+            alignment_id: 17,
+            segments: vec![AlignmentSegment::Line {
+                start: p(120.0, 8.0),
+                end: p(200.0, 8.0),
+                start_kp_m: 0.0,
+                end_kp_m: 80.0,
+            }],
+            total_length_m: 80.0,
+        }
+    }
 
     #[test]
-    fn track_circuit_range_points_are_resolved() {
-        let mut app = StacadApp::default();
-        app.open_path(PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../examples/station-yard.json"
-        )));
-        let yard = app.document.project.yard.as_ref().unwrap();
-        let tc = &yard.track_circuits[0];
-        let r = &tc.ranges[0];
-        let pts = edge_range_points(&app, yard, r.edge_id, r.from_m, r.to_m);
-        assert!(pts.is_some(), "range points should resolve");
+    fn track_circuit_offset_maps_to_built_kp_even_when_edge_kp_decreases() {
+        let edge = Edge {
+            id: 20,
+            name: None,
+            from_node: 24,
+            to_node: 40,
+            alignment_id: Some(17),
+            start_kp_m: 86.68924562871504,
+            end_kp_m: 6.689245628715042,
+            length_m: Some(80.0),
+        };
+        let b = built();
+        assert!((built_kp_for_offset(&edge, &b, 0.0) - 80.0).abs() < 1e-9);
+        assert!((built_kp_for_offset(&edge, &b, 40.0) - 40.0).abs() < 1e-9);
+        assert!((built_kp_for_offset(&edge, &b, 80.0) - 0.0).abs() < 1e-9);
     }
 }
