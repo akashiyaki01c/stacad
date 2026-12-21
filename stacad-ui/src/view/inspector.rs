@@ -58,16 +58,6 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     .prefix("start_kp_m ")
                     .speed(0.1),
             );
-            if let Some(Ok(built)) = app
-                .resolved
-                .built_alignments
-                .iter()
-                .find(|(id, _)| *id == a.id)
-                .map(|(_, b)| b)
-            {
-                ui.label(format!("total_length: {:.3} m", built.total_length_m));
-            }
-            ui.label(format!("points: {}", a.points.len()));
             if ui.button("適用").clicked() {
                 app.apply_edit(EditCommand::SetAlignmentName {
                     id,
@@ -82,6 +72,16 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                     app.selection = Some(Selection::Alignment { id: alignment_id });
                 }
             }
+            if let Some(Ok(built)) = app
+                .resolved
+                .built_alignments
+                .iter()
+                .find(|(id, _)| *id == a.id)
+                .map(|(_, b)| b)
+            {
+                ui.label(format!("total_length: {:.3} m", built.total_length_m));
+            }
+            ui.label(format!("points: {}", a.points.len()));
         }
         Selection::AlignmentPoint {
             alignment_id,
@@ -99,12 +99,6 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 alignment_id,
                 point_id,
             );
-            if constraint.is_some() {
-                ui.colored_label(
-                    egui::Color32::from_rgb(180, 90, 0),
-                    "分岐器境界に拘束: X/Y を変更すると接線方向に沿って追従します",
-                );
-            }
             // 毎フレームcloneするため、変更はここで即時保存しないとDragValueの操作が蓄積されない。
             let mut changed = false;
             let mut x_changed = false;
@@ -134,6 +128,12 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 )
                 .changed();
             ui.label("変更は即時反映されます");
+            if constraint.is_some() {
+                ui.colored_label(
+                    egui::Color32::from_rgb(180, 90, 0),
+                    "分岐器境界に拘束: X/Y を変更すると接線方向に沿って追従します",
+                );
+            }
             if (x_changed || y_changed) && !(x_changed && y_changed) {
                 if let Some((origin, dir)) = constraint {
                     let (nx, ny) = crate::domain::constraints::snap_to_constraint_line(
@@ -475,7 +475,6 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 t.angle = angle_deg.to_radians();
             }
             changed |= angle_deg_changed;
-            ui.label(format!("angle_rad: {:.6}", t.angle));
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut t.number)
@@ -498,6 +497,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                         .speed(1.0),
                 )
                 .changed();
+            ui.label(format!("angle_rad: {:.6}", t.angle));
             changed |= ui
                 .checkbox(&mut has_ports, "ports (topology.port と同期)")
                 .changed();
