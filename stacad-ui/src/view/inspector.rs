@@ -379,6 +379,7 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             };
             let geom =
                 t.geometry_with_topology(&yard.topology, stacad_types::turnout::JAPANESE_GAUGE_M);
+            let mut name = t.name.clone().unwrap_or_default();
             let mut x = t.position.x.get::<uom::si::length::meter>();
             let mut y = t.position.y.get::<uom::si::length::meter>();
             let mut normal_x = geom.normal.x.get::<uom::si::length::meter>();
@@ -393,6 +394,10 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             changed |= ui
                 .add(egui::DragValue::new(&mut t.id).prefix("id ").speed(1.0))
                 .changed();
+            ui.horizontal(|ui| {
+                ui.label("name");
+                changed |= ui.text_edit_singleline(&mut name).changed();
+            });
 
             ui.label("位置（どの端を指定しても連動して移動します）");
             let common_x_changed = ui
@@ -522,6 +527,11 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
             ui.label("変更は即時反映されます");
             if changed {
                 let new_id = t.id;
+                t.name = if name.trim().is_empty() {
+                    None
+                } else {
+                    Some(name.clone())
+                };
                 t.position = stacad_types::point::Point2::new(
                     uom::si::f64::Length::new::<uom::si::length::meter>(x),
                     uom::si::f64::Length::new::<uom::si::length::meter>(y),

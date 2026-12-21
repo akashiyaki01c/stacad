@@ -90,7 +90,12 @@ pub fn show(ui: &mut egui::Ui, app: &mut StacadApp) {
                 .show(ui, |ui| {
                     for t in &yard.turnouts {
                         let sel = Selection::Turnout { id: t.id };
-                        let label = format!("#{} {}番", t.id, t.number);
+                        let name = t.name.clone().unwrap_or_default();
+                        let label = if name.is_empty() {
+                            format!("#{} {}番", t.id, t.number)
+                        } else {
+                            format!("#{} {} ({}番)", t.id, name, t.number)
+                        };
                         if ui
                             .selectable_label(app.selection == Some(sel), label)
                             .clicked()

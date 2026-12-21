@@ -514,6 +514,7 @@ impl StacadApp {
         );
         let t = stacad_types::turnout::Turnout {
             id,
+            name: Some(format!("Turnout {id}")),
             position: pos,
             angle: 0.0,
             number: 12.0,

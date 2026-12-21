@@ -120,6 +120,7 @@ fn render_station_yard_draws_turnout_geometry() {
         },
         turnouts: vec![Turnout {
             id: 1,
+            name: None,
             position: p(-dx, -dy),
             angle: 0.0,
             number: 8.0,

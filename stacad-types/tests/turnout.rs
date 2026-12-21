@@ -32,6 +32,7 @@ fn assert_xy(actual: Point2, expected: (f64, f64)) {
 fn turnout_8(position: Point2, angle: f64) -> Turnout {
     Turnout {
         id: 1,
+            name: None,
         position,
         angle,
         number: 8.0,
@@ -80,6 +81,7 @@ fn turnout_geometry_uses_topology_to_infer_branch_side() {
     // 西向き（angle = pi）の分岐器。reverse が common より南にあるので左分岐。
     let t = Turnout {
         id: 2,
+            name: None,
         position: p(dx, dy),
         angle: PI,
         number: 8.0,
@@ -110,6 +112,7 @@ fn turnout_geometry_uses_topology_to_infer_branch_side() {
 fn symmetrical_turnout_splits_angle_by_branch_ratio() {
     let t = Turnout {
         id: 3,
+            name: None,
         position: p(0.0, 0.0),
         angle: 0.0,
         number: 8.0,

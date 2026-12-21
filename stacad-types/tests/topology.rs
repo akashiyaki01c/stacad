@@ -113,6 +113,7 @@ fn detects_turnout_duplicate_port_nodes() {
     let mut yard = minimal_yard();
     yard.turnouts.push(Turnout {
         id: 1,
+            name: None,
         position: p(50.0, 0.0),
         angle: 0.0,
         number: 10.0,
@@ -133,6 +134,7 @@ fn detects_invalid_turnout_number() {
     let mut yard = minimal_yard();
     yard.turnouts.push(Turnout {
         id: 1,
+            name: None,
         position: p(50.0, 0.0),
         angle: 0.0,
         number: 0.0,
@@ -149,6 +151,7 @@ fn detects_invalid_turnout_branch_ratio() {
     let mut yard = minimal_yard();
     yard.turnouts.push(Turnout {
         id: 1,
+            name: None,
         position: p(50.0, 0.0),
         angle: 0.0,
         number: 8.0,
@@ -177,6 +180,7 @@ fn detects_turnout_port_topology_mismatch() {
     });
     yard.turnouts.push(Turnout {
         id: 1,
+            name: None,
         position: p(50.0, 0.0),
         angle: 0.0,
         number: 8.0,
@@ -278,6 +282,7 @@ fn eight_turnout_crossover() {
 
     let t1 = Turnout {
         id: 1,
+            name: None,
         position: p(-dx, -dy),
         angle: 0.0,
         number: 8.0,
@@ -288,6 +293,7 @@ fn eight_turnout_crossover() {
     let g1 = t1.geometry(JAPANESE_GAUGE_M, 1.0);
     let t2 = Turnout {
         id: 2,
+            name: None,
         position: p(100.0 + dx, d + dy),
         angle: PI,
         number: 8.0,
@@ -466,6 +472,7 @@ fn eight_turnout_crossover() {
     yard.turnouts = vec![
         Turnout {
             id: 1,
+            name: None,
             position: g1.common,
             angle: 0.0,
             number: 8.0,
@@ -479,6 +486,7 @@ fn eight_turnout_crossover() {
         },
         Turnout {
             id: 2,
+            name: None,
             position: g2.common,
             angle: PI,
             number: 8.0,

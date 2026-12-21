@@ -211,6 +211,7 @@ mod tests {
             },
             turnouts: vec![Turnout {
                 id: 1,
+                name: None,
                 position: p(0.0, 0.0),
                 angle: 0.0,
                 number: 10.0,

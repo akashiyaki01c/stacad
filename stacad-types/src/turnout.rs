@@ -189,6 +189,9 @@ fn arc_point_at(
 pub struct Turnout {
     /// 分岐器ID
     pub id: u32,
+    /// 名称
+    #[serde(default)]
+    pub name: Option<String>,
     /// 分岐器共通端（トウ）の座標 [m, m]
     pub position: Point2,
     /// 分岐器共通端における直進方向角 [rad]
